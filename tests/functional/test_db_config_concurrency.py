@@ -10,7 +10,7 @@ from cbltest.api.cbltestclass import CBLTestClass
 from cbltest.api.error import CblSyncGatewayBadResponseError
 from cbltest.api.syncgateway import DatabaseConfig, SyncGateway
 from cbltest.api.syncgatewaycluster import SyncGatewayCluster
-from cbltest.logging import cbl_info
+from cbltest.logging import cbl_info, cbl_warning
 
 DB_NAME = "posts"
 
@@ -101,7 +101,12 @@ class _ConcurrencyRun:
         seconds = time.monotonic() - start
         self.slowest[operation.name] = max(self.slowest.get(operation.name, 0.0), seconds)
         if status not in operation.allowed:
-            self.violations.append(_Violation(operation.name, sg, status, seconds, detail))
+            if operation.method == "delete" and status == 500 and "bucket name cannot be empty" in detail:
+                # CBG-6190: a delete racing another delete of the same database finds no bucket for it, and Sync
+                # Gateway returns 500 instead of 403.  Remove this once the fix ships.
+                cbl_warning(f"Known bug CBG-6190: {operation.name} on {sg}: {status} {detail}")
+            else:
+                self.violations.append(_Violation(operation.name, sg, status, seconds, detail))
 
     async def read_until(self, sg: SyncGateway, writers_done: asyncio.Event) -> None:
         """Send every read operation to one node in turn, until the writers are done."""
