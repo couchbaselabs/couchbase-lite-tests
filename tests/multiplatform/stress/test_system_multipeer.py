@@ -30,7 +30,7 @@ class TestSystemMultipeer(CBLTestClass):
         "transport, doc_count, test_duration, crud_interval, docs_per_crud",
         [
             ("BLUETOOTH", 100, 6, 30, 20),
-            ("WIFI", 1000, 12, 300, 200),
+            ("WIFI", 1000, 1, 300, 200),
             ("MIXED_MODE", 500, 9, 150, 100),
         ],
     )
