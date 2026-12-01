@@ -7,7 +7,7 @@ ES_VERSION="${1:-1.0.1}"
 TEST_FILTER="${2:-}"
 SGW_VERSION="${3:-}"
 CBL_VERSION="${4:?CBL_VERSION is required: the version-build of the localhost JS test server}"
-STRESS="${5:-false}"  # true: run only the stress tests (tests/functional/stress) in place of the regular ones
+STRESS="${5:-false}" # true: run only the stress tests (tests/functional/stress) in place of the regular ones
 # Edge Server only works with the 3.x datasets, as does the CBL JS test server.
 DATASET_VERSION="3.2"
 
