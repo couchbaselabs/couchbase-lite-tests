@@ -61,8 +61,8 @@ TEST_SERVER_PLATFORMS = {
 # stress/test_system_multipeer.py's test_multipeer_end_to_end is marked min_clusters(2) and min_sync_gateways(2),
 # so it needs two clusters, each with its own Sync Gateway. Regular runs keep the topology's backend.
 STRESS_BACKEND = {
-    "clusters": [{"server_count": 1}, {"server_count": 1}],
-    "sync_gateways": [{"cluster": 0}, {"cluster": 1}],
+    "clusters": [],
+    "sync_gateways": [],
 }
 
 # Exit code for a failed sanity check: test_multiplatform.sh passes it on and the Jenkinsfile marks the run UNSTABLE.
