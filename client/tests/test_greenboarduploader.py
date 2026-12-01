@@ -2313,47 +2313,25 @@ class TestSuiteStressAndTiming:
         assert (run.suite, run.stress, run.started_at, run.duration_seconds) == ("functional", True, 1000.0, 5)
 
     @pytest.mark.parametrize(
-        "paths, platform, expected",
+        "paths, expected",
         [
-            (["tests/functional/test_a.py", "tests/functional/stress/test_b.py"], "couchbase-lite-c", "functional"),
-            (["tests/multiplatform/test_a.py"], "couchbase-lite-c", "multiplatform"),
-            (["tests/functional/test_a.py", "tests/multiplatform/test_b.py"], "couchbase-lite-c", "functional"),
-            (["client/smoke_tests/test_a.py"], "couchbase-lite-c", "functional"),
-            ([], "couchbase-lite-c", "functional"),
-            ([], "edge-server", "functional"),
+            (["tests/functional/test_a.py", "tests/functional/stress/test_b.py"], "functional"),
+            (["tests/multiplatform/test_a.py"], "multiplatform"),
+            (["tests/functional/test_a.py", "tests/multiplatform/test_b.py"], "functional"),
+            (["client/smoke_tests/test_a.py"], "functional"),
+            ([], "functional"),
         ],
     )
-    def test_suite_is_the_tests_folder(self, paths: list[str], platform: str, expected: str) -> None:
+    def test_suite_is_the_tests_folder(self, paths: list[str], expected: str) -> None:
         items = [_suite_item(path) for path in paths]
 
-        assert greenboard_fixture.resolve_suite(items, Path("/repo"), platform) == expected
+        assert greenboard_fixture.resolve_suite(items, Path("/repo")) == expected
 
     def test_item_outside_the_rootdir_is_functional(self) -> None:
         item = make_item()
         item.path = Path("/elsewhere/tests/functional/test_a.py")
 
-        assert greenboard_fixture.resolve_suite([item], Path("/repo"), "couchbase-lite-c") == "functional"
-
-    def test_edge_server_run_of_only_test_server_tests_is_the_js_suite(self) -> None:
-        items = [
-            _suite_item("tests/functional/test_a.py", markers=["min_edge_servers", "min_test_servers"]),
-            _suite_item("tests/functional/test_b.py", markers=["min_edge_servers", "min_test_servers"]),
-        ]
-
-        assert greenboard_fixture.resolve_suite(items, Path("/repo"), "edge-server") == "functional-js"
-
-    def test_full_edge_server_run_is_functional(self) -> None:
-        items = [
-            _suite_item("tests/functional/test_a.py", markers=["min_edge_servers", "min_test_servers"]),
-            _suite_item("tests/functional/test_b.py", markers=["min_edge_servers"]),
-        ]
-
-        assert greenboard_fixture.resolve_suite(items, Path("/repo"), "edge-server") == "functional"
-
-    def test_cbl_run_whose_tests_all_need_a_test_server_is_functional(self) -> None:
-        items = [_suite_item("tests/functional/test_a.py", markers=["min_test_servers"])]
-
-        assert greenboard_fixture.resolve_suite(items, Path("/repo"), "couchbase-lite-c") == "functional"
+        assert greenboard_fixture.resolve_suite([item], Path("/repo")) == "functional"
 
     @pytest.mark.asyncio
     async def test_fixture_writes_suite_stress_and_timing(self) -> None:

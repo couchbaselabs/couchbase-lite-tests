@@ -22,10 +22,6 @@ from cbltest.logging import cbl_info, cbl_warning
 # Edge Server only runs on the 3.2 dataset and has no dataset version of its own to report.
 EDGE_SERVER_DATASET_VERSION: Final[str] = "3.2"
 
-# The suite of an Edge Server run of tests/functional whose every test replicates with a CBL test server
-# (functional/es with JS_REPLICATION_TESTS_ONLY), kept apart from the full Edge Server runs.
-EDGE_SERVER_JS_SUITE: Final[str] = "functional-js"
-
 SYNC_GATEWAY_PLATFORM: Final[str] = "sync-gateway"
 PROGET_GET_VERSION_URL: Final[str] = "http://proget.build.couchbase.com:8080/api/get_version"
 
@@ -139,23 +135,14 @@ _uploader_key: Final[pytest.StashKey[GreenboardUploader]] = pytest.StashKey()
 _pending_key: Final[pytest.StashKey[_PendingRunResult]] = pytest.StashKey()
 
 
-def resolve_suite(items: Sequence[pytest.Item], rootpath: Path, platform: str) -> str:
-    """The suite of the run: the one ``tests/<suite>`` folder the collected tests are in, else ``DEFAULT_SUITE``. An
-    Edge Server run of ``functional`` whose every test also needs a test server is ``EDGE_SERVER_JS_SUITE``."""
+def resolve_suite(items: Sequence[pytest.Item], rootpath: Path) -> str:
+    """The suite of the run: the one ``tests/<suite>`` folder the collected tests are in, else ``DEFAULT_SUITE``."""
     suites = set()
     for item in items:
         parts = item.path.relative_to(rootpath).parts if item.path.is_relative_to(rootpath) else ()
         if len(parts) > 2 and parts[0] == "tests":
             suites.add(parts[1])
-    suite = suites.pop() if len(suites) == 1 else DEFAULT_SUITE
-    if (
-        suite == "functional"
-        and platform == EDGE_SERVER_PLATFORM
-        and items
-        and all(item.get_closest_marker("min_test_servers") for item in items)
-    ):
-        return EDGE_SERVER_JS_SUITE
-    return suite
+    return suites.pop() if len(suites) == 1 else DEFAULT_SUITE
 
 
 async def resolve_cbs_version(cblpytest: CBLPyTest) -> str:
@@ -299,7 +286,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         finished_ids = session.config.stash[_finished_key].nodeids
         incomplete = len(finished_ids) < collected
         collected_ids = [item.nodeid for item in session.items]
-        suite = resolve_suite(session.items, session.config.rootpath, pending.test_platform)
+        suite = resolve_suite(session.items, session.config.rootpath)
         stress = session.config.getoption("--stress", default=False)
         started_at = session.config.stash.get(_started_key, None)
         duration_seconds = round(time.time() - started_at) if started_at is not None else None

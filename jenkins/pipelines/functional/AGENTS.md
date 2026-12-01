@@ -14,8 +14,7 @@ You own all code under `jenkins/pipelines/functional/`:
 - `sgw/` — every test marked `min_sync_gateways`, on a multi-SGW topology (5 SGWs over 3 CBS
   clusters, a load balancer, and a `c_macos` test server). Triggered by `../main/sgw/`. Skips
   `test_replication_xdcr.py` (CBL-8686) and collects sgcollect/cbcollect on failure.
-- `es/` — every test marked `min_edge_servers` (or, with `JS_REPLICATION_TESTS_ONLY`, those also
-  marked `min_test_servers`). Does NOT use the shared `setup_test()`: its own
+- `es/` — every test marked `min_edge_servers`. Does NOT use the shared `setup_test()`: its own
   `generate_topology()` fills the one `topology.json` (3 Edge Servers, 1 Sync Gateway, 1 Couchbase
   Server, a localhost JS test server) with the ES/SGW/CBL versions and the latest GA Couchbase Server.
   Triggered by `../main/es/` (Jenkins job `functional-e2e-edgeserver`) against GA CBL-JS and Sync Gateway.
