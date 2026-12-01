@@ -33,7 +33,7 @@ with `--server cbs` (defaults to `$SG_TEST_COUCHBASE_SERVER_URL`).
 `environment/local/topology_config`, so it can be passed straight to pytest:
 
 ```bash
-cd tests/dev_e2e
+cd tests/functional
 uv run pytest --config "$(cat ../../environment/local/topology_config)"
 ```
 
@@ -70,7 +70,7 @@ no `--stop-cbs` equivalent to `--stop-sync-gateway`.
 ## Multiple Couchbase Server nodes
 
 `--couchbase-servers N` puts N Couchbase Server nodes in the topology config, for tests marked
-`min_couchbase_servers(N)` — `tests/QE/test_multiple_servers.py` needs 2, since it fails over,
+`min_couchbase_servers(N)` — `tests/functional/test_multiple_servers.py` needs 2, since it fails over,
 rebalances and recovers the second node. The flag requires `--server cbs` and a source of nodes:
 
 ```bash
@@ -96,8 +96,8 @@ entry naming every node cannot express.
 
 ## Multiple Sync Gateway instances
 
-`--sync-gateways N` starts N Sync Gateway instances against the same backing store, for tests
-marked `min_sync_gateways(N)`:
+`--sync-gateways N` starts N Sync Gateway instances in each cluster, against that cluster's backing
+store, for tests marked `min_sync_gateways(N)`:
 
 ```bash
 uv run environment/local/start_local.py --server cbs --connstr couchbase://127.0.0.1 --sync-gateways 2
@@ -151,6 +151,50 @@ record at all — a topology naming no Sync Gateway silently skips every test th
 The record is only as current as the last run left it: `--stop-sync-gateway` clears it, but an
 instance that dies on its own stays on it, and the tests then fail on connection rather than skip.
 
+## Multiple clusters
+
+`--clusters N` starts N clusters, for tests marked `min_clusters(N)`. A cluster is one Couchbase
+Server with its own Sync Gateway instances. `--couchbase-servers` and `--sync-gateways` give the
+count in each cluster. The flag requires `--server cbs`.
+
+```bash
+# Allocate 3 cbdinocluster clusters, each with 2 Sync Gateway instances
+uv run environment/local/start_local.py --server cbs --start-cbs --git-tag main --clusters 3 --sync-gateways 2
+
+# Or point at clusters you already have, with one --connstr for each cluster, in order
+uv run environment/local/start_local.py --server cbs --clusters 2 \
+  --connstr couchbase://10.0.0.1 --connstr couchbase://10.0.0.2
+```
+
+With `--start-cbs`, the script starts the clusters one at a time. It keeps the ID of the first
+cluster in `.cbdinocluster-sg-cluster-id`, and the ID of each other cluster in
+`.cbdinocluster-clusters/clusterN/` (both gitignored). A re-run reuses each cluster that is still
+up. Each node uses the memory quotas from
+[Multiple Couchbase Server nodes](#multiple-couchbase-server-nodes). Lower them if several clusters
+do not fit your Docker VM.
+
+The Sync Gateway instances are numbered across all clusters, cluster by cluster. With
+`--clusters 2 --sync-gateways 2`, instances 1 and 2 are in cluster 1, and instances 3 and 4 are in
+cluster 2. Each instance uses its own cluster's Couchbase Server. The topology config gives each
+Couchbase Server and Sync Gateway entry a `cluster_index`.
+
+## Load balancer
+
+`--load-balancer` starts a Caddy load balancer in Docker (container `cbl-tests-load-balancer`), for
+tests marked `min_load_balancers(N)`:
+
+```bash
+uv run environment/local/start_local.py --server cbs --start-cbs --git-tag main --sync-gateways 3 --load-balancer
+```
+
+It listens on 4884 (public), 4885 (admin), and 19900 (Caddy's admin API), and its
+`load-balancers` entry in the topology config names those ports. Each `sync-gateways` entry also
+gets `"internal_hostname": "host.docker.internal"`, the name the container uses to reach the host.
+It starts with no upstreams. A test sets its own with `LoadBalancer.configure()` from `cbltest.api.loadbalancer`, the same as on AWS. See
+[the AWS load balancer README](../aws/lb_setup/README.md) for the routing.
+
+A run without `--load-balancer` removes the container, and so does `--stop-sync-gateway`.
+
 ## Edge Server
 
 `start_edge_server.py` runs Edge Server in a Docker container, together with the Caddy file server
@@ -160,8 +204,8 @@ keeps the AWS layout under `/home/ec2-user`, so test configs that name those pat
 ```bash
 uv run environment/local/start_local.py --server rosmar --git-tag main
 uv run environment/local/start_edge_server.py --version 1.1.1-3
-cd tests/QE
-uv run pytest --config ../../environment/local/edge_server/topology_config.json edge_server
+cd tests/functional
+uv run pytest --config ../../environment/local/edge_server/topology_config.json -m min_edge_servers
 ```
 
 The script does these steps:
@@ -181,10 +225,34 @@ the host, so these replications reach the host Sync Gateway.
 
 Limits:
 
-- One Edge Server only. The test framework expects ports 20000 and 20001 on each Edge Server host,
-  so a second container cannot share `localhost`.
+- `--count N` starts N Edge Servers, for tests marked `min_edge_servers(N)`. The test framework
+  expects ports 20000 and 20001 on each Edge Server host, so the containers cannot share
+  `localhost`. Each one is named `<container-name>-N` and is reached on its Docker bridge IP, which
+  only Linux hosts can reach. The image's server certificate names `localhost`, so a test that
+  verifies an Edge Server's own certificate by IP fails.
 - `set_firewall_rules` adds its rules inside the container. A rule that names a Sync Gateway IP
   does not match, because the forwarded traffic leaves the container from `localhost`.
+
+## Capella's free tier bootstrap config
+
+`--capella-pft-bootstrap` starts each Sync Gateway instance with the settings of the bootstrap
+config that Capella gives a free tier App Service, which the AWS environment keeps in
+`environment/aws/sgw_setup/config/bootstrap-capella-pft.json`. It is for
+`tests/dev_e2e/syncgateway/test_idle_ops.py`, which checks Sync Gateway's idle operation stats
+the way Capella's hibernation check uses them, and which runs on a local environment only when
+every instance was started like this.
+
+```bash
+uv run environment/local/start_local.py --server cbs --start-cbs --git-tag main --capella-pft-bootstrap
+```
+
+Each instance takes the config's xattr configs, its system metadata collection (only where the
+Sync Gateway build has the option, as in Capella), the default config poll rate in place of the
+200ms one, Capella's unsupported options and its logging. It keeps this environment's connection,
+credentials and ports. Console output stays in `sync_gateway_instanceN.log`, and the file logs go
+to `sync_gateway_instanceN_logs/`. The config names `GLOBAL_AUDIT_INJECT_INFO` as its audit info
+provider, so `start_local.py` sets that variable for the instances it starts. Requires
+`--server cbs`.
 
 ## Running the individual steps
 
@@ -260,6 +328,6 @@ After starting the environment, run tests against the config path `start_local.p
 directly, since those don't reflect a `--connstr`/`--start-cbs` override:
 
 ```bash
-cd tests/dev_e2e
+cd tests/functional
 uv run pytest --config "$(cat ../../environment/local/topology_config)"
 ```

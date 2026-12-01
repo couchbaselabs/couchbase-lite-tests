@@ -25,6 +25,7 @@ from cbltest.api.syncgateway import get_basic_auth_headers
 from cbltest.configparser import EdgeServerInfo
 from cbltest.logging import cbl_warning
 from cbltest.shell2http import DEFAULT_SHELL2HTTP_TIMEOUT, Shell2HttpClient
+from cbltest.utils import async_retry_assert
 from cbltest.version import VERSION
 
 
@@ -44,6 +45,9 @@ class EdgeServerManager:
         self.__sidecar = Shell2HttpClient("Edge Server", info.hostname, error=CblEdgeServerBadResponseError)
         self.__config_file = info.config_path
         self.__clients: list[EdgeServer] = []
+        # Whether the host may differ from its provisioned state.  It starts out True,
+        # because a previous run may have been interrupted before cleaning up.
+        self.__changed = True
 
     def __str__(self) -> str:
         return self.__info.hostname
@@ -51,6 +55,20 @@ class EdgeServerManager:
     def __declares_users(self) -> bool:
         """Whether the running config declares users.  One that does not rejects any credentials."""
         return EdgeServerConfig.load(self.__config_file).declares_users
+
+    @property
+    def changed_since_reset(self) -> bool:
+        """
+        Whether anything may have changed the host since :func:`reset_to_initial_state`
+        last finished.  True until the first reset.
+
+        Every sidecar call but log collection counts, e.g. a restart, a new config or a
+        firewall rule.  So does handing out a client, whatever is done with it: a test
+        that takes one is expected to write to the Edge Server, by adding documents or
+        starting a replication, and requests are not tracked to tell.  A test that only
+        reads is unlikely to exist, and one that does pays for a reset it did not need.
+        """
+        return self.__changed
 
     @property
     def admin_user(self) -> str:
@@ -66,6 +84,14 @@ class EdgeServerManager:
         """
         A client that authenticates as the admin user, or sends no credentials if the running
         config declares no users.  Closed when the manager is.
+        """
+        self.__changed = True
+        return self.__admin_client()
+
+    def __admin_client(self) -> EdgeServer:
+        """
+        :func:`get_admin_client` for the manager's own reads, which change nothing and so
+        leave :attr:`changed_since_reset` alone.
         """
         headers = (
             get_basic_auth_headers(self.__info.admin_user, self.__info.admin_password)
@@ -89,12 +115,17 @@ class EdgeServerManager:
         path: str,
         payload: JSONDictionary | None = None,
         timeout: float = DEFAULT_SHELL2HTTP_TIMEOUT,
+        changes_state: bool = True,
     ) -> str:
         """Call a shell2http endpoint on the Edge Server host, raising unless the script succeeded.
 
         :param timeout: Total HTTP timeout in seconds.  See :meth:`Shell2HttpClient.call`.
+        :param changes_state: False for an endpoint that only reads the host, such as log
+            collection, which leaves :attr:`changed_since_reset` alone
         :return: The response body, which every endpoint but this one ignores
         """
+        if changes_state:
+            self.__changed = True
         return await self.__sidecar.call(
             method,
             path,
@@ -111,7 +142,7 @@ class EdgeServerManager:
     async def __start_process(self, config_file: str | None) -> None:
         """
         Start the Edge Server on `config_file`, or on whatever the host already holds, and
-        wait for it to answer.
+        wait for it to answer and to list the replications in that config.
         """
         config = await _read_config(config_file) if config_file else {}
         await self._call_sidecar("post", "/start-edgeserver", JSONDictionary(config))
@@ -120,6 +151,27 @@ class EdgeServerManager:
 
         async with self.get_anonymous_client() as probe:
             await self.__wait_until_serving(probe)
+        await self.__wait_until_replications_listed()
+
+    async def __wait_until_replications_listed(self) -> None:
+        """
+        Poll ``GET /_replicate`` until it lists every replication in the running config.  Edge
+        Server creates them a few ms after it starts to listen.  It lists one that cannot
+        connect, but never one it rejects, such as one whose target database the config lacks.
+        """
+        expected = len(EdgeServerConfig.load(self.__config_file).replications)
+        if expected == 0:
+            return
+
+        client = self.__admin_client()
+
+        async def _poll() -> None:
+            listed = await client.all_replication_status()
+            assert len(listed) >= expected, (
+                f"Edge Server {self} lists {len(listed)} of the {expected} replications in {self.__config_file}: {listed}"
+            )
+
+        await async_retry_assert(_poll, tenacity.wait_fixed(0.1), tenacity.stop_after_delay(10))
 
     @tenacity.retry(
         wait=tenacity.wait_fixed(1),
@@ -192,6 +244,7 @@ class EdgeServerManager:
                 f"Edge Server [{self.__info.hostname}] is running a config that declares no users, "
                 "so it would reject any user client"
             )
+        self.__changed = True
         client = EdgeServer(self.__info.hostname, self.__config_file, headers)
         try:
             yield client
@@ -201,6 +254,7 @@ class EdgeServerManager:
     @asynccontextmanager
     async def get_anonymous_client(self) -> AsyncIterator[EdgeServer]:
         """Yields a client that sends no credentials, closing it on exit."""
+        self.__changed = True
         client = EdgeServer(self.__info.hostname, config_file=self.__config_file)
         try:
             yield client
@@ -254,14 +308,16 @@ class EdgeServerManager:
             timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             safe_host = self.__info.hostname.replace(".", "-").replace(":", "-")
             filename = f"es-collect-{safe_host}-{timestamp}.tar.gz"
-            response = await self._call_sidecar("post", "/collect-logs", JSONDictionary({"filename": filename}))
+            response = await self._call_sidecar(
+                "post", "/collect-logs", JSONDictionary({"filename": filename}), changes_state=False
+            )
             # tar reports a file that changed as it was read, which still leaves a usable
             # archive.  A body that is not the JSON the script emits is not worth losing it over.
             with suppress(json.JSONDecodeError, AttributeError):
                 if warnings := json.loads(response).get("warnings"):
                     cbl_warning(f"Edge Server [{self.__info.hostname}] archived its logs with warnings: {warnings}")
 
-            client = self.get_admin_client()
+            client = self.__admin_client()
             return await client.caddy.download(f"collect/{filename}", output_dir / filename)
 
     async def set_firewall_rules(self, allow: list[str] | None = None, deny: list[str] | None = None) -> None:
@@ -295,3 +351,4 @@ class EdgeServerManager:
             await self.kill_server()
             await self._call_sidecar("post", "/reset-all-dbs")
             await self.__start_process(self.__info.config_path)
+            self.__changed = False

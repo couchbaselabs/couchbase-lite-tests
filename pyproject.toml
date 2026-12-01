@@ -46,7 +46,7 @@ lint = ["ty>=0.0.72", "ruff>=0.16.3", "types-netifaces==0.11.0.20241025"]
 # Intentionally empty: the prebuild Jenkinsfile passes --group dotnet-build for every branch, and
 # release branches still need this group to pull in dotnetenv, which is a default dependency here.
 dotnet-build = []
-dev = ["pytest-randomly==5.0.0", "pytest-repeat==0.9.4"]
+dev = ["pytest-randomly==5.0.0", "pytest-repeat==0.9.4", "schemathesis==4.32.7"]
 
 [tool.uv.workspace]
 members = ["client"]
@@ -62,10 +62,7 @@ asyncio_default_fixture_loop_scope = "session"
 # "tests" puts tests/shared on the path
 pythonpath = ["tests"]
 filterwarnings = [
+  "error::pytest.PytestCollectionWarning",
   "ignore:Class property max_ttl is deprecated.*:couchbase.logic.supportability.CouchbaseDeprecationWarning",
 ]
-markers = [
-  "sgw: tests that focus on Sync Gateway functionality",
-  "upg_sgw: tests that focus on Sync Gateway upgrade scenario",
-  "cbl: tests that focus on Couchbase Lite functionality",
-]
+markers = ["upg_sgw: tests that focus on Sync Gateway upgrade scenario"]

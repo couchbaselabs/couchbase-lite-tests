@@ -83,7 +83,7 @@ spec/
 |---|---|
 | Format | OpenAPI 3.1.0 |
 | Server | `http://{tenant}:8080` (test server on localhost or EC2) |
-| Current version | **2.0.3** |
+| Current version | **2.0.5** |
 | Required request headers | `CBLTest-API-Version` (int), `CBLTest-Client-ID` (UUID) |
 | Required response headers | `CBLTest-API-Version`, `CBLTest-Server-ID` |
 | Enum values | **Case-insensitive** (stated in `info.description`) |
@@ -96,7 +96,8 @@ spec/
 
 | Version | Date | Change |
 |---|---|---|
-| 2.0.4 | Add ReplicatorBearerAuthenticator to ReplicatorConfiguration.authenticator |
+| 2.0.5 | 10/29/2026 | `newSession` returns 400 for the ID of the current session; fix `getAllDocuments` / `runQuery` response schemas; replicator and listener IDs are opaque strings; `updatedBlobs` values are strings; a `reset` database entry takes `collections` or `dataset`, and a non-empty `collections` array; a browser reports itself as the device `systemName` / `systemVersion` |
+| 2.0.4 | 09/23/2026 | Add ReplicatorBearerAuthenticator to ReplicatorConfiguration.authenticator |
 | 2.0.3 | 04/17/2026 | Add identity property to `startListener` |
 | 2.0.2 | 07/24/2025 | Add peer ID to `startMultipeerReplicator` return |
 | 2.0.1 | 07/10/2025 | Add Merge-Dict conflict resolver |
@@ -142,7 +143,7 @@ QE specs may omit `## #N` and use just `## test_function_name`.
 |---|---|---|
 | `spec/tests/dev_e2e/` | `NNN-feature-name.md` (next: 013) | `001-basic-replication.md` ↔ `test_basic_replication.py` |
 | `spec/tests/QE/` | `test_feature_name.md` (matches `.py` filename) | `test_xattrs.md` ↔ `test_xattrs.py` |
-| `spec/tests/QE/edge_server/` | `test_feature_name.md` | `test_crud.md` ↔ `tests/QE/edge_server/test_crud.py` |
+| `spec/tests/QE/edge_server/` | `test_feature_name.md` | `test_crud.md` ↔ `tests/functional/test_crud.py` |
 
 ## Dataset Documentation (`dataset/`)
 
@@ -203,7 +204,7 @@ npx @redocly/cli preview-docs spec/api/api.yaml
 | Server implementations | [servers/](../servers/) (c, dotnet, ios, jak, javascript) | Must implement every `api.yaml` endpoint |
 | Python framework | [client/src/cbltest/requests.py](../client/src/cbltest/requests.py) | `TestServerRequestType` enum maps to `api.yaml` endpoints |
 | Versioned requests/responses | [client/src/cbltest/v1/](../client/src/cbltest/v1/), [v2/](../client/src/cbltest/v2/) | Match `api.yaml` schemas |
-| Test suites (dev_e2e) | [tests/dev_e2e/](../tests/dev_e2e/) | Must follow `spec/tests/dev_e2e/` |
-| Test suites (QE) | [tests/QE/](../tests/QE/) | Must follow `spec/tests/QE/` |
+| Test suites (dev_e2e specs) | [tests/functional/](../tests/functional/) | Must follow `spec/tests/dev_e2e/` |
+| Test suites (QE specs) | [tests/functional/](../tests/functional/), [tests/multiplatform/](../tests/multiplatform/), [tests/upgrade_sgw/](../tests/upgrade_sgw/) | Must follow `spec/tests/QE/` |
 | Datasets (actual files) | [dataset/sg/](../dataset/sg/), [dataset/server/](../dataset/server/) | Schema documented in `spec/dataset/` |
 | CI validation | [.github/workflows/openapi.yml](../.github/workflows/openapi.yml) | Lints `api.yaml` on every PR |

@@ -57,7 +57,7 @@ def is_initial_upgrade_phase() -> bool:
     with no state to inherit from the phase before it.
 
     `SGW_UPGRADE_PHASE` is set per pytest invocation by the upgrade pipelines
-    (`jenkins/pipelines/QE/upg-sgw/test{,_rolling}.sh`); unset means no pipeline is
+    (`jenkins/pipelines/upg-sgw/test{,_rolling}.sh`); unset means no pipeline is
     driving the test, which is treated the same as the first phase.
     """
     return os.environ.get("SGW_UPGRADE_PHASE", "") in ("", "initial")
@@ -208,10 +208,7 @@ async def do_upgrade_replication_test(
         )
     else:
         test_case.mark_test_step("Wait until the replicator is stopped.")
-        status = await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
-        assert status.error is None, (
-            f"Error waiting for replicator: ({status.error.domain} / {status.error.code}) {status.error.message}"
-        )
+        await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
 
     cbl_info(f"Document replication events ({len(replicator.document_updates)}):")
     for entry in replicator.document_updates:

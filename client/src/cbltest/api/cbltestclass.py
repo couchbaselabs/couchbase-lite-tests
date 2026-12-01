@@ -4,6 +4,7 @@ import pytest
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
+from cbltest.api.edgeserver import EdgeServer
 from cbltest.api.syncgateway import SyncGateway, SyncGatewayFeature
 from cbltest.api.testserver import CouchbaseLiteFeature, TestServer
 from cbltest.globals import CBLPyTestGlobal
@@ -79,6 +80,17 @@ class CBLTestClass:
 
         await self._skip_if_cbl_version_not(server, constraint, reason)
 
+    async def skip_if_not_edge_server_compatible(self, server: TestServer) -> None:
+        """
+        Skips the test if the server's CBL cannot replicate with Edge Server. CBL JS and
+        CBL React Native are always accepted. Every other platform must be CBL 3.x: Edge
+        Server rejects a CBL 4.x replicator with `Unsupported WebSocket protocol BLIP_3+CBMobile_4`.
+        """
+        if (await server.info).variant in ServerVariant.JS | ServerVariant.REACT_NATIVE:
+            return
+
+        await self._skip_if_cbl_version_not(server, "< 4.0.0", "Edge Server only replicates with CBL 3.x")
+
     async def skip_if_cbl_js_not(self, server: TestServer, constraint: str, reason: str) -> None:
         """
         Skips the test if the server is CBL JS and its version does not match the specified comparison
@@ -133,3 +145,16 @@ class CBLTestClass:
         :param reason: Why the test needs this version, added to the skip message.
         """
         self._skip_if_version_not("SGW", (await sg.get_version()).version, constraint, reason)
+
+    async def skip_if_es_not(self, es: EdgeServer, constraint: str) -> None:
+        """
+        Skips the test if the Edge Server version does not match the specified comparison operation and value.
+        A version the server reports in a form that cannot be parsed runs the test, with a warning.
+
+        :param es: A client for the Edge Server to check the version of.
+        :param constraint: A string representing the comparison operation and version, e.g., ">= 1.1".
+        """
+        version_str = (await es.get_version()).version.split("-")[0]
+        version = Version(version_str)
+        spec = SpecifierSet(constraint)
+        self.skip_if_not(version in spec, f"Edge Server {version_str} not {constraint}")

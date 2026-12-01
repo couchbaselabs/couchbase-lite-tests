@@ -1,0 +1,257 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cbltest import CBLPyTest
+from cbltest.api.cbltestclass import CBLTestClass
+from cbltest.api.database import SnapshotUpdater
+from cbltest.api.database_types import DocumentEntry, MaintenanceType
+from cbltest.api.replicator import (
+    Replicator,
+    ReplicatorActivityLevel,
+    ReplicatorCollectionEntry,
+    ReplicatorType,
+)
+from cbltest.api.replicator_types import ReplicatorBasicAuthenticator
+from cbltest.api.syncgateway import DocumentUpdateEntry
+from cbltest.api.test_functions import compare_local_and_remote
+from cbltest.api.testserver import CouchbaseLiteFeature
+from cbltest.utils import assert_not_null
+
+
+@pytest.mark.min_test_servers(1)
+@pytest.mark.min_sync_gateways(1)
+class TestReplicationBlob(CBLTestClass):
+    @pytest.mark.cbse(14861)
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_pull_non_blob_changes_with_delta_sync_and_compact(
+        self, cblpytest: CBLPyTest, dataset_path: Path
+    ) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.DELTA_SYNC)
+
+        self.mark_test_step("Reset SG and load `travel` dataset with delta sync enabled.")
+        cloud = cblpytest.clusters[0]
+        sync_gateway = cloud.sync_gateways[0]
+        await cloud.configure_dataset(dataset_path, "travel", ["delta_sync"])
+
+        self.mark_test_step("Reset local database, and load `travel` dataset.")
+        dbs = await cblpytest.test_servers[0].create_and_reset_db(["db1"], dataset="travel")
+        db = dbs[0]
+
+        self.mark_test_step(
+            """
+            Start a replicator:
+                * endpoint: `/travel`
+                * collections : `travel.hotels`
+                * type: push_and_pull
+                * continuous: false
+                * credentials: user1/pass
+        """
+        )
+        replicator = Replicator(
+            db,
+            sync_gateway.replication_url("travel"),
+            collections=[ReplicatorCollectionEntry(["travel.hotels"])],
+            replicator_type=ReplicatorType.PUSH_AND_PULL,
+            authenticator=ReplicatorBasicAuthenticator("user1", "pass"),
+            pinned_server_cert=sync_gateway.tls_cert(),
+        )
+        await replicator.start()
+
+        self.mark_test_step("Wait until the replicator is stopped.")
+        await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
+
+        self.mark_test_step("Check that all docs are replicated correctly.")
+        await compare_local_and_remote(
+            db,
+            sync_gateway,
+            ReplicatorType.PUSH_AND_PULL,
+            "travel",
+            ["travel.hotels"],
+        )
+
+        self.mark_test_step("Update hotel_1 on SG without changing the image key.")
+        hotel_1 = assert_not_null(
+            await sync_gateway.get_document("travel", "hotel_1", "travel", "hotels"),
+            "hotel_1 vanished from SGW",
+        )
+        hotels_updates: list[DocumentUpdateEntry] = []
+        hotels_updates.append(
+            DocumentUpdateEntry(
+                "hotel_1",
+                hotel_1.revision,
+                body={
+                    "_attachments": {
+                        "blob_/image": {
+                            "content_type": "image/png",
+                            "digest": "sha1-7hYMqN2gjvfVtZ6UcYCFZWLWo98=",
+                            "length": 156627,
+                            "revpos": 1,
+                            "stub": True,
+                        }
+                    },
+                    "channels": ["United States"],
+                    "description": "This boutique hotel offers five unique food and beverage venues.",
+                    "image": {
+                        "@type": "blob",
+                        "content_type": "image/png",
+                        "digest": "sha1-7hYMqN2gjvfVtZ6UcYCFZWLWo98=",
+                        "length": 156627,
+                    },
+                    "name": "The Padre Hotel",
+                },
+            )
+        )
+        await sync_gateway.update_documents("travel", hotels_updates, "travel", "hotels")
+
+        self.mark_test_step("Start the replicator with the same config as the step 3.")
+        await replicator.start()
+
+        self.mark_test_step("Wait until the replicator is stopped.")
+        await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
+
+        self.mark_test_step("Check that all docs are replicated correctly.")
+        await compare_local_and_remote(
+            db,
+            sync_gateway,
+            ReplicatorType.PUSH_AND_PULL,
+            "travel",
+            ["travel.hotels"],
+        )
+
+        self.mark_test_step("Update hotel_1 on SG again without changing the image key.")
+        hotel_1 = assert_not_null(
+            await sync_gateway.get_document("travel", "hotel_1", "travel", "hotels"),
+            "hotel_1 vanished from SGW",
+        )
+        hotels_updates = []
+        hotels_updates.append(
+            DocumentUpdateEntry(
+                "hotel_1",
+                hotel_1.revision,
+                body={
+                    "_attachments": {
+                        "blob_/image": {
+                            "content_type": "image/png",
+                            "digest": "sha1-7hYMqN2gjvfVtZ6UcYCFZWLWo98=",
+                            "length": 156627,
+                            "revpos": 1,
+                            "stub": True,
+                        }
+                    },
+                    "channels": ["United States"],
+                    "image": {
+                        "@type": "blob",
+                        "content_type": "image/png",
+                        "digest": "sha1-7hYMqN2gjvfVtZ6UcYCFZWLWo98=",
+                        "length": 156627,
+                    },
+                    "name": "The Padre Hotel",
+                },
+            )
+        )
+        await sync_gateway.update_documents("travel", hotels_updates, "travel", "hotels")
+
+        self.mark_test_step("Snapshot document hotel_1.")
+        snapshot_id = await db.create_snapshot([DocumentEntry("travel.hotels", "hotel_1")])
+
+        self.mark_test_step("Start the replicator with the same config as the step 3.")
+        await replicator.start()
+
+        self.mark_test_step("Wait until the replicator is stopped.")
+        await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
+
+        self.mark_test_step("Check that all docs are replicated correctly.")
+        await compare_local_and_remote(
+            db,
+            sync_gateway,
+            ReplicatorType.PUSH_AND_PULL,
+            "travel",
+            ["travel.hotels"],
+        )
+
+        self.mark_test_step("Perform compact on the database.")
+        await db.perform_maintenance(MaintenanceType.COMPACT)
+
+        self.mark_test_step("Verify updates to the snapshot from the step 11.")
+        snapshot_updater = SnapshotUpdater(snapshot_id)
+        snapshot_updater.upsert_document("travel.hotels", "hotel_1", removed_properties=["description"])
+        await db.verify_documents(snapshot_updater)
+
+        await cblpytest.test_servers[0].cleanup()
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_blob_replication(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Reset SG and load `names` dataset.")
+        cloud = cblpytest.clusters[0]
+        sync_gateway = cloud.sync_gateways[0]
+        await cloud.configure_dataset(dataset_path, "names")
+
+        self.mark_test_step("Reset empty local database")
+        dbs = await cblpytest.test_servers[0].create_and_reset_db(["db1"])
+        db = dbs[0]
+
+        self.mark_test_step("Create a document with a blob on the property `watermelon` with the contents of s10.jpg")
+        async with db.batch_updater() as b:
+            b.upsert_document("_default._default", "fruits", new_blobs={"watermelon": "s10.jpg"})
+
+        self.mark_test_step("""
+            Start a replicator:
+                * endpoint: `/names`
+                * collections : `_default._default`
+                * type: push
+                * continuous: false
+                * credentials: user1/pass
+        """)
+        replicator = Replicator(
+            db,
+            sync_gateway.replication_url("names"),
+            collections=[ReplicatorCollectionEntry(["_default._default"])],
+            replicator_type=ReplicatorType.PUSH,
+            authenticator=ReplicatorBasicAuthenticator("user1", "pass"),
+            pinned_server_cert=sync_gateway.tls_cert(),
+        )
+        await replicator.start()
+
+        self.mark_test_step("Wait until the replicator is stopped.")
+        await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
+
+        self.mark_test_step("Check that the document with the ID from step 3 contains a valid `watermelon` property")
+        remote_doc = await sync_gateway.get_document("names", "fruits")
+
+        def check_blob_prop(d: dict, prop: str, expected_value: Any) -> None:
+            assert prop in d, f"Property `{prop}` not found in the blob"
+            assert d[prop] == expected_value, (
+                f"Property `{prop}` is incorrect (expected: {expected_value}, actual: {d[prop]})"
+            )
+
+        assert "watermelon" in remote_doc.body, "Property `watermelon` not found in the document"
+        check_blob_prop(remote_doc.body["watermelon"], "@type", "blob")
+        check_blob_prop(remote_doc.body["watermelon"], "content_type", "image/jpeg")
+        check_blob_prop(remote_doc.body["watermelon"], "digest", "sha1-8ArxA/yauDMWJrQsvVSzo8RKhtk=")
+        check_blob_prop(remote_doc.body["watermelon"], "length", 199095)
+
+        self.mark_test_step(
+            "Check that the blob in the `watermelon` property has a corresponding attachment entry in SGW"
+        )
+        assert "_attachments" in remote_doc.body, "Property `_attachments` not found in the document"
+        assert isinstance(remote_doc.body["_attachments"], dict), "Property `_attachments` is not a dictionary"
+        assert "blob_/watermelon" in remote_doc.body["_attachments"], (
+            "Attachment `blob_/watermelon` not found in the document"
+        )
+        assert isinstance(remote_doc.body["_attachments"]["blob_/watermelon"], dict), (
+            "Attachment `blob_/watermelon` is not a dictionary"
+        )
+        check_blob_prop(
+            remote_doc.body["_attachments"]["blob_/watermelon"],
+            "content_type",
+            "image/jpeg",
+        )
+        check_blob_prop(
+            remote_doc.body["_attachments"]["blob_/watermelon"],
+            "digest",
+            "sha1-8ArxA/yauDMWJrQsvVSzo8RKhtk=",
+        )
+        check_blob_prop(remote_doc.body["_attachments"]["blob_/watermelon"], "length", 199095)
+        check_blob_prop(remote_doc.body["_attachments"]["blob_/watermelon"], "revpos", 1)
+        check_blob_prop(remote_doc.body["_attachments"]["blob_/watermelon"], "stub", True)

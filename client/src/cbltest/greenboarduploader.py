@@ -18,6 +18,8 @@ from cbltest.api.syncgateway import CouchbaseVersion
 from cbltest.logging import cbl_info, cbl_warning
 
 EDGE_SERVER_PLATFORM = "edge-server"
+# The suite of a run that names none; old docs, which have no suite, are functional runs too.
+DEFAULT_SUITE = "functional"
 
 
 def count_from_junit_xml(xml_path: Path) -> tuple[int, int, int]:
@@ -144,19 +146,27 @@ def _worse(a: str, b: str) -> str:
     return a if _OUTCOME_RANK[a] >= _OUTCOME_RANK[b] else b
 
 
+def parse_cbl_version(version: str) -> tuple[str, int | None]:
+    """Split a CBL library version into ``(x.y.z, build)``. Test servers report ``3.2.0-b0136`` or ``3.2.0-136``, or
+    a bare ``3.2.0`` for build 0 (C, iOS). The build is None when it is not a number.
+    """
+    base, _, build = version.partition("-")
+    try:
+        return base, int(build.lstrip("b")) if build else 0
+    except ValueError:
+        return base, None
+
+
 def format_cbl_version(version: str | None) -> str:
     """Return a CBL library version (e.g. ``3.2.0-b0136``) as ``"x.y.z-build"`` (``3.2.0-136``), like ``sgwVersion``.
-    ``"n/a"`` when no test server supplied a version; an unparseable build leaves the raw string.
+    ``"n/a"`` when no test server supplied a version; one with no build, or an unparseable one, stays the raw string.
     """
     if not version or version == "n/a":
         return "n/a"
-    components = version.split("-")
-    if len(components) < 2:
+    base, build = parse_cbl_version(version)
+    if build is None or "-" not in version:
         return version
-    try:
-        return f"{components[0]}-{int(components[1].lstrip('b'))}"
-    except ValueError:
-        return version
+    return f"{base}-{build}"
 
 
 def resolve_job_url() -> str:
@@ -229,6 +239,10 @@ class RunResult(BaseModel):
     cbl_platform: str = Field("n/a", alias="cblPlatform")  # CBL platform of the test server, or "n/a"
     cbl_version: str = Field("n/a", alias="cblVersion")  # CBL library "x.y.z-build" from the test server, or "n/a"
     cbs_version: str = Field("n/a", alias="cbsVersion")  # "x.y.z-build", "rosmar" (no CBS) or "n/a" (none/unknown)
+    suite: str = DEFAULT_SUITE  # tests/ folder the run came from ("functional") or "functional-js"; missing on old docs
+    stress: bool = False  # True if the run passed --stress (only the stress/ tests ran); missing on old docs
+    started_at: float | None = Field(None, alias="startedAt")  # Unix time the pytest session started; None unknown
+    duration_seconds: int | None = Field(None, alias="durationSeconds")  # session start to finish; None unknown
 
 
 class GreenboardUploader:
@@ -258,8 +272,6 @@ class GreenboardUploader:
         self.__fail_count = 0
         self.__pass_count = 0
         self.__overall_fail = False
-        self.__has_sgw_marker = False
-        self.__has_es_marker = False
         self.__failures: list[dict[str, Any]] = []
         self.__tests: dict[str, str] = {}
 
@@ -272,13 +284,6 @@ class GreenboardUploader:
             if report.failed:
                 self.__overall_fail = True
             return
-
-        # Above the short-circuit: tests that still run after the latch must
-        # set this, or an SGW run gets filed under the CBL platform.
-        if item.get_closest_marker("sgw"):
-            self.__has_sgw_marker = True
-        if item.get_closest_marker("min_edge_servers"):
-            self.__has_es_marker = True
 
         if self.__overall_fail:
             return
@@ -311,18 +316,6 @@ class GreenboardUploader:
             return  # a passing setup/teardown says nothing: the call report decides
         self.__tests[report.nodeid] = _worse(outcome, self.__tests.get(report.nodeid, PASS))
 
-    def has_sgw_marker(self) -> bool:
-        """
-        Returns True if any test in the session has @pytest.mark.sgw marker
-        """
-        return self.__has_sgw_marker
-
-    def has_es_marker(self) -> bool:
-        """
-        Returns True if any test in the session has @pytest.mark.min_edge_servers
-        """
-        return self.__has_es_marker
-
     def upload(
         self,
         platform: str,
@@ -338,6 +331,10 @@ class GreenboardUploader:
         cbs_version: str = "n/a",
         dataset_version: str = "n/a",
         cbl_platform: str = "n/a",
+        suite: str = DEFAULT_SUITE,
+        stress: bool = False,
+        started_at: float | None = None,
+        duration_seconds: int | None = None,
         tests: dict[str, str] | None = None,
         failures: list[dict[str, Any]] | None = None,
         collected_ids: Sequence[str] | None = None,
@@ -370,6 +367,11 @@ class GreenboardUploader:
         :param dataset_version: The dataset version the test server used, or ``"n/a"`` when no test server was used.
         :param cbl_platform: The CBL platform of the test server (e.g. ``couchbase-lite-c``), or ``"n/a"`` when no test
             server was used. Unlike ``platform`` it is set even when the run is filed under another component.
+        :param suite: The suite the run's tests came from (``"functional"`` or ``"functional-js"``).
+        :param stress: Whether the run passed ``--stress``, so only the stress tests ran.
+        :param started_at: The Unix time the pytest session started, or None if unknown. The doc's ``uploaded`` and
+            ``date`` are when the run finished.
+        :param duration_seconds: The seconds from the session's start to its finish, or None if unknown.
         :param cbs_version: The Couchbase Server version string (``"x.y.z-build"``), ``"rosmar"`` or ``"n/a"``.
         :param tests: Every test's outcome keyed by node id. When ``None`` (default), uses the in-process outcomes built
             by :py:meth:`pytest_runtest_makereport`.
@@ -432,18 +434,14 @@ class GreenboardUploader:
             parsed_version = es_version.version if es_version.version and es_version.version != "unknown" else "0.0.0"
             parsed_build = es_version.build_number
         else:
-            version_components = (version or "").split("-")
-
-            if len(version_components) > 0 and version_components[0]:
-                parsed_version = version_components[0]
-
-            if len(version_components) > 1:
-                try:
-                    # Handles build numbers like 'b1234' or just '1234'
-                    parsed_build = int(version_components[1].lstrip("b"))
-                except ValueError:
-                    # If the part after '-' is not a number, build remains 0
-                    cbl_warning(f"Could not parse build number from '{version}'")
+            base, build = parse_cbl_version(version or "")
+            if base:
+                parsed_version = base
+            if build is None:
+                # If the part after '-' is not a number, build remains 0
+                cbl_warning(f"Could not parse build number from '{version}'")
+            else:
+                parsed_build = build
 
         self._upload_document(
             RunResult(
@@ -463,6 +461,10 @@ class GreenboardUploader:
                 datasetVersion=dataset_version,
                 cblPlatform=cbl_platform,
                 cblVersion=format_cbl_version(version),
+                suite=suite,
+                stress=stress,
+                startedAt=started_at,
+                durationSeconds=duration_seconds,
             ),
             all_tests,
             all_failures[:MAX_FAILURES],
@@ -483,6 +485,10 @@ class GreenboardUploader:
         cbs_version: str = "n/a",
         dataset_version: str = "n/a",
         cbl_platform: str = "n/a",
+        suite: str = DEFAULT_SUITE,
+        stress: bool = False,
+        started_at: float | None = None,
+        duration_seconds: int | None = None,
         collected_ids: Sequence[str] | None = None,
         finished_ids: Container[str] | None = None,
     ) -> None:
@@ -498,6 +504,10 @@ class GreenboardUploader:
         :param cbs_version: Passed through verbatim to :py:meth:`upload`.
         :param dataset_version: Passed through verbatim to :py:meth:`upload`.
         :param cbl_platform: Passed through verbatim to :py:meth:`upload`.
+        :param suite: Passed through verbatim to :py:meth:`upload`.
+        :param stress: Passed through verbatim to :py:meth:`upload`.
+        :param started_at: Passed through verbatim to :py:meth:`upload`.
+        :param duration_seconds: Passed through verbatim to :py:meth:`upload`.
         :param collected_ids: Passed through to :py:meth:`upload`, which only uses it on the no-XML fall-back.
         :param finished_ids: Same as ``collected_ids``.
 
@@ -539,6 +549,10 @@ class GreenboardUploader:
                 cbs_version=cbs_version,
                 dataset_version=dataset_version,
                 cbl_platform=cbl_platform,
+                suite=suite,
+                stress=stress,
+                started_at=started_at,
+                duration_seconds=duration_seconds,
                 collected_ids=collected_ids,
                 finished_ids=finished_ids,
             )
@@ -566,6 +580,10 @@ class GreenboardUploader:
             cbs_version=cbs_version,
             dataset_version=dataset_version,
             cbl_platform=cbl_platform,
+            suite=suite,
+            stress=stress,
+            started_at=started_at,
+            duration_seconds=duration_seconds,
             tests=tests,
             failures=failures,
         )

@@ -1,7 +1,14 @@
 """
-Return the backend to a clean slate between tests: every Edge Server reset to its
-provisioned state, every Sync Gateway database removed, and every Couchbase Server bucket
-emptied.
+Return the backend to a clean slate between tests: every load balancer left with no
+upstreams, Edge Servers reset to their provisioned state, every Sync Gateway database
+removed, and every Couchbase Server bucket emptied.
+
+An Edge Server reset restarts the process, so it only runs where it matters: before a test
+marked ``min_edge_servers``, and for any Edge Server something changed since its last reset,
+through its sidecar or by taking a client for it.
+The second case covers a test without Edge Servers that follows one with them, so a
+replication the earlier test left running cannot write into the Sync Gateway databases that
+the cleanup deletes.
 
 ``--bucketpool`` decides how a bucket is emptied: ``delete`` drops it, ``purge`` empties it
 in place.
@@ -13,20 +20,23 @@ much harder way to diagnose.
 import asyncio
 from collections.abc import Sequence
 
+import pytest
 import pytest_asyncio
 from cbltest import CBLPyTest
 from cbltest.api.cluster import CouchbaseCluster
 from cbltest.api.edgeservermanager import EdgeServerManager
+from cbltest.api.loadbalancer import LoadBalancer
 from cbltest.api.syncgateway import SyncGateway
 from cbltest.api.syncgatewaycluster import SyncGatewayCluster
 from cbltest.logging import cbl_info, cbl_trace
 
 
 @pytest_asyncio.fixture(scope="function", autouse=True)
-async def cluster_cleanup(cblpytest: CBLPyTest) -> None:
+async def cluster_cleanup(cblpytest: CBLPyTest, request: pytest.FixtureRequest) -> None:
     """
-    Reset every Edge Server, then remove all Sync Gateway databases and empty all Couchbase
-    Server buckets.
+    Remove every load balancer's upstreams and reset the Edge Servers that need it (see the
+    module docstring), then remove all Sync Gateway databases and empty all Couchbase Server
+    buckets.
 
     This runs at the start of each test (rather than as a teardown) to ensure a
     clean slate even if a previous test run was interrupted and left behind a
@@ -35,16 +45,33 @@ async def cluster_cleanup(cblpytest: CBLPyTest) -> None:
     Tests that reuse a shared database/bucket across multiple test functions
     (e.g. `TestQueryConsistency`) can shadow this fixture with a class-scoped
     override that calls `perform_cleanup` once for the whole class instead of
-    once per test. Such a class keeps its Edge Servers between tests too.
+    once per test. Such a class keeps its Edge Servers and load balancers between tests too.
     """
-    # Edge Servers first: their provisioned config declares no replications, so nothing
-    # pulls from the Sync Gateway databases the next phase deletes.
-    await reset_all_edge_servers(cblpytest.edge_servers)
+    uses_edge_servers = request.node.get_closest_marker("min_edge_servers") is not None
+    await asyncio.gather(
+        reset_all_load_balancers(cblpytest.load_balancers),
+        reset_all_edge_servers(cblpytest.edge_servers, only_changed=not uses_edge_servers),
+    )
+    # After the Edge Server reset: their provisioned config declares no replications,
+    # so nothing pulls from the Sync Gateway databases that this deletes.
     await perform_cleanup(cblpytest)
 
 
-async def reset_all_edge_servers(managers: Sequence[EdgeServerManager]) -> None:
-    """Reset every Edge Server to its provisioned state, in parallel."""
+async def reset_all_load_balancers(load_balancers: Sequence[LoadBalancer]) -> None:
+    """Remove every load balancer's upstreams, so a test that needs one must configure it."""
+    async with asyncio.TaskGroup() as group:
+        for load_balancer in load_balancers:
+            group.create_task(load_balancer.reset())
+
+
+async def reset_all_edge_servers(managers: Sequence[EdgeServerManager], only_changed: bool = False) -> None:
+    """
+    Reset Edge Servers to their provisioned state, in parallel.
+
+    :param only_changed: Skip the Edge Servers that nothing changed since their last reset
+    """
+    if only_changed:
+        managers = [manager for manager in managers if manager.changed_since_reset]
     if not managers:
         return
 

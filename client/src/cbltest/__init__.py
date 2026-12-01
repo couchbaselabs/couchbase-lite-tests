@@ -6,12 +6,14 @@ from cbltest.api.error import CblTestError
 from .api.cluster import CouchbaseCluster
 from .api.couchbaseserver import BucketCleanupMode, CouchbaseServer
 from .api.edgeservermanager import EdgeServerManager
+from .api.loadbalancer import LoadBalancer
 from .api.syncgateway import SyncGateway
 from .api.syncgatewaycluster import SyncGatewayCluster
 from .api.testserver import TestServer
 from .configparser import (
     CouchbaseServerInfo,
     EdgeServerInfo,
+    LoadBalancerInfo,
     ParsedConfig,
     SyncGatewayInfo,
     TestServerInfo,
@@ -119,9 +121,9 @@ class CBLPyTest:
         return self.__edge_servers
 
     @property
-    def load_balancers(self) -> Sequence[str]:
-        """Gets the list of Load Balancers available"""
-        return self.__config.load_balancers
+    def load_balancers(self) -> Sequence[LoadBalancer]:
+        """Gets the list of load balancers available, each fronting no node until a test configures it"""
+        return self.__load_balancers
 
     @staticmethod
     async def create(
@@ -136,20 +138,24 @@ class CBLPyTest:
         if not ret_val.extra_props.get("auto_start_tdk_page", True):
             CBLPyTestGlobal.auto_start_tdk_page = False
 
-        for cluster in ret_val.clusters:
-            if not cluster.couchbase_servers and not await cluster.sync_gateways[0].using_rosmar:
-                raise CblTestError("Couchbase Server must be provided if Sync Gateway is not using Rosmar")
+        try:
+            for cluster in ret_val.clusters:
+                if not cluster.couchbase_servers and not await cluster.sync_gateways[0].using_rosmar:
+                    raise CblTestError("Couchbase Server must be provided if Sync Gateway is not using Rosmar")
 
-        cbl_log_init(str(ret_val.request_factory.uuid), ret_val.config.logslurp_url)
-        await ret_val.request_factory.start()
+            cbl_log_init(str(ret_val.request_factory.uuid), ret_val.config.logslurp_url)
+            await ret_val.request_factory.start()
 
-        await ret_val.resolve_api_version()
-        for ts_index, ts in enumerate(ret_val.test_servers):
-            await ts.new_session(
-                str(ret_val.request_factory.uuid),
-                ret_val.config.logslurp_url,
-                f"test-server[{ts_index}]",
-            )
+            await ret_val.resolve_api_version()
+            for ts_index, ts in enumerate(ret_val.test_servers):
+                await ts.new_session(
+                    str(ret_val.request_factory.uuid),
+                    ret_val.config.logslurp_url,
+                    f"test-server[{ts_index}]",
+                )
+        except BaseException:
+            await ret_val.close()
+            raise
 
         return ret_val
 
@@ -188,6 +194,7 @@ class CBLPyTest:
                         sgw_info.admin_port,
                         sgw_info.uses_tls,
                         sgw_info.port,
+                        sgw_info.internal_hostname,
                     ),
                     sgw_info.cluster_index,
                 )
@@ -210,6 +217,8 @@ class CBLPyTest:
         self.__edge_servers: list[EdgeServerManager] = []
         if not test_server_only:
             self.__edge_servers = [EdgeServerManager(EdgeServerInfo(es)) for es in self.__config.edge_servers]
+
+        self.__load_balancers = [LoadBalancer(LoadBalancerInfo(lb)) for lb in self.__config.load_balancers]
 
     async def resolve_api_version(self) -> None:
         apiVersion = 0

@@ -19,6 +19,7 @@ import json
 import subprocess
 import sys
 from enum import Flag, auto
+from io import StringIO
 from pathlib import Path
 from typing import IO, Any, cast
 
@@ -154,7 +155,14 @@ def write_config(in_config_file: str, topology: TopologyConfig, output: IO[str])
         if len(topology.sync_gateways) > 0:
             sgw_instances = []
             for sgw in topology.sync_gateways:
-                sgw_instances.append({"hostname": sgw.hostname, "tls": True, "cluster_index": sgw.cluster_index})
+                sgw_instances.append(
+                    {
+                        "hostname": sgw.hostname,
+                        "internal_hostname": sgw.internal_hostname,
+                        "tls": True,
+                        "cluster_index": sgw.cluster_index,
+                    }
+                )
 
             config_json["sync-gateways"] = sgw_instances
 
@@ -188,7 +196,7 @@ def write_config(in_config_file: str, topology: TopologyConfig, output: IO[str])
         if len(topology.load_balancers) > 0:
             load_balancers = []
             for lb in topology.load_balancers:
-                load_balancers.append(lb.hostname)
+                load_balancers.append({"hostname": lb.hostname})
 
             config_json["load-balancers"] = load_balancers
 
@@ -317,8 +325,16 @@ def main(
         click.secho("Skipping test server install and run...", fg="yellow")
 
     if tdk_config_out is not None:
-        with open(tdk_config_out, "w") as fout:
-            write_config(tdk_config_in, topology, fout)
+        out_path = Path(tdk_config_out)
+        if out_path.exists() and Path(tdk_config_in).samefile(out_path):
+            # Updating the config in place.  open(..., "w") truncates, so the output has
+            # to be rendered before the input is opened for writing.
+            rendered = StringIO()
+            write_config(tdk_config_in, topology, rendered)
+            out_path.write_text(rendered.getvalue())
+        else:
+            with open(tdk_config_out, "w") as fout:
+                write_config(tdk_config_in, topology, fout)
     else:
         write_config(tdk_config_in, topology, sys.stdout)
 
@@ -327,7 +343,7 @@ def main(
 @click.option(
     "--topology",
     help="The path to the topology configuration file",
-    default=TopologyConfig(),
+    default=TopologyConfig,  # callable: built only when the command runs, so --help needs no network
     type=TopologyParamType(),
 )
 @click.option(

@@ -870,13 +870,6 @@ class StartupConfigResponse(BaseModel):
     heap_profile_disable_collection: bool | None = None
 
 
-class ResyncAction(str, Enum):
-    """The action to perform via POST /{db}/_resync"""
-
-    START = "start"
-    STOP = "stop"
-
-
 class ResyncState(str, Enum):
     """The state of a Sync Gateway resync process, as reported by /{db}/_resync"""
 
@@ -1146,18 +1139,15 @@ class _SyncGatewayBase:
 
         return ssl.get_server_certificate((self.hostname, self.port))
 
-    def replication_url(self, db_name: str, load_balancer: str | None = None) -> str:
+    def replication_url(self, db_name: str) -> str:
         """
-        Gets the replicator URL (e.g. ws://xxx) for a given db
+        Gets the replicator URL (e.g. ws://xxx) for a given db.  See `LoadBalancer.replication_url`
+        to replicate through a load balancer.
 
         :param db_name: The DB to replicate with
         """
         _assert_not_null(db_name, "db_name")
-        sgw_address = urljoin(self.__replication_url, db_name)
-        if not load_balancer:
-            return sgw_address
-
-        return sgw_address.replace("wss", "ws").replace(self.hostname, load_balancer)
+        return urljoin(self.__replication_url, db_name)
 
     async def _update_database_config(self, db_name: str, payload: DatabaseConfig) -> str:
         """
@@ -1980,6 +1970,17 @@ class _SyncGatewayBase:
         await self.__session.close()
         await self._caddy.close()
 
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self.close()
+
     async def get_database_config(self, db_name: str) -> DatabaseConfig:
         """
         Gets the configuration for a specific database from the admin API.
@@ -2108,7 +2109,7 @@ class _SyncGatewayBase:
             assert isinstance(resp, dict)
             return cast(dict, resp)
 
-    async def wait_for_sgcollect_to_complete(self, max_attempts: int = 100, wait_time: int = 5) -> None:
+    async def wait_for_sgcollect_to_complete(self, max_attempts: int = 200, wait_time: int = 5) -> None:
         """
         Waits for SGCollect to complete, polling until the status is 'stopped' or 'completed'.
         Polls up to max_attempts times, waiting wait_time seconds between each poll. If SGCollect is still running
@@ -2203,6 +2204,7 @@ class SyncGateway(_SyncGatewayBase):
         port: int = 4985,
         secure: bool = False,
         public_port: int = 4984,
+        internal_hostname: str | None = None,
     ) -> None:
         """
         Initialize a SyncGateway admin client.
@@ -2213,17 +2215,31 @@ class SyncGateway(_SyncGatewayBase):
         :param port: Admin API port (default 4985)
         :param secure: Whether to use TLS/HTTPS
         :param public_port: Public API port (default 4984)
+        :param internal_hostname: The hostname other backend nodes reach it by (default: its hostname)
         """
         super().__init__(url, port, secure, public_port, get_basic_auth_headers(username, password))
+        self.__internal_hostname = internal_hostname or self.hostname
         # Cached so tests can skip_if_not(sg.has_caddy_sidecar) instead of
         # failing on a connection error.
         self.has_caddy_sidecar: bool = self.caddy.is_reachable()
         self.has_shell2http_sidecar: bool = is_sidecar_reachable(url, SHELL2HTTP_PORT)
 
+    @property
+    def internal_hostname(self) -> str:
+        """Gets the hostname that other backend nodes, such as a load balancer, reach it by"""
+        return self.__internal_hostname
+
     @asyncstdlib.cached_property(asyncio.Lock)
     async def _startup_config(self) -> StartupConfigResponse:
         """The node's startup config from /_config, which cannot change without a restart (fetched once)"""
         return StartupConfigResponse.model_validate(await self._send_request("get", "/_config"))
+
+    async def get_startup_config(self) -> StartupConfigResponse:
+        """
+        Gets the node's startup config from ``GET /_config``, read fresh each time, since a restart can change it
+        """
+        with self._tracer.start_as_current_span("get_startup_config"):
+            return StartupConfigResponse.model_validate(await self._send_request("get", "/_config"))
 
     @property
     async def using_rosmar(self) -> bool:
@@ -2597,32 +2613,6 @@ class SyncGateway(_SyncGatewayBase):
             )
             return await self._update_database_config(db_name, DatabaseConfig(offline=True, scopes=scopes))
 
-    async def _put_resync(
-        self,
-        db_name: str,
-        *,
-        action: ResyncAction,
-        reset: bool = False,
-    ) -> ResyncStatusResponse:
-        """
-        Starts or stops a resync operation via POST /{db}/_resync. The database
-        must be offline (see `SyncGatewayCluster.take_database_offline`) before
-        starting a resync.
-
-        :param db_name: The name of the database to resync.
-        :param action: Whether to start or stop the resync operation.
-        :param reset: Whether to discard previous resync progress before starting.
-            Only meaningful when ``action`` is :attr:`ResyncAction.START`.
-        """
-        with self._tracer.start_as_current_span(
-            "put_resync",
-            attributes={"sg.database.name": db_name, "sg.resync.action": action.value},
-        ):
-            params = {"action": action.value, "reset": "true" if reset else "false"}
-            resp = await self._send_request("post", f"/{db_name}/_resync", params=params)
-            assert isinstance(resp, dict)
-            return ResyncStatusResponse.model_validate(resp)
-
     async def start_resync(self, db_name: str, *, reset: bool = False) -> ResyncStatusResponse:
         """
         Starts a resync operation via POST /{db}/_resync. The database must be
@@ -2632,15 +2622,11 @@ class SyncGateway(_SyncGatewayBase):
         :param db_name: The name of the database to resync.
         :param reset: Whether to discard previous resync progress before starting.
         """
-        return await self._put_resync(db_name, action=ResyncAction.START, reset=reset)
-
-    async def stop_resync(self, db_name: str) -> ResyncStatusResponse:
-        """
-        Stops a running resync operation via POST /{db}/_resync.
-
-        :param db_name: The name of the database whose resync operation to stop.
-        """
-        return await self._put_resync(db_name, action=ResyncAction.STOP)
+        with self._tracer.start_as_current_span("start_resync", attributes={"sg.database.name": db_name}):
+            params = {"action": "start", "reset": "true" if reset else "false"}
+            resp = await self._send_request("post", f"/{db_name}/_resync", params=params)
+            assert isinstance(resp, dict)
+            return ResyncStatusResponse.model_validate(resp)
 
     async def get_resync_status(self, db_name: str) -> ResyncStatusResponse:
         """
@@ -2675,28 +2661,6 @@ class SyncGateway(_SyncGatewayBase):
             tenacity.stop_after_attempt(max_retries),
         )
 
-    async def wait_for_resync_running(
-        self,
-        db_name: str,
-        *,
-        max_retries: int = 30,
-        retry_delay: int = 1,
-    ) -> ResyncStatusResponse:
-        """
-        Wait until the resync operation on this node reports Running, then
-        return its status.
-
-        :param db_name: Database name to poll.
-        :param max_retries: Number of polls before timing out.
-        :param retry_delay: Seconds between polls.
-        """
-        return await self._wait_for_resync_state(
-            db_name,
-            ResyncState.RUNNING,
-            max_retries=max_retries,
-            retry_delay=retry_delay,
-        )
-
     async def wait_for_resync_completed(
         self,
         db_name: str,
@@ -2715,28 +2679,6 @@ class SyncGateway(_SyncGatewayBase):
         return await self._wait_for_resync_state(
             db_name,
             ResyncState.COMPLETED,
-            max_retries=max_retries,
-            retry_delay=retry_delay,
-        )
-
-    async def wait_for_resync_stopped(
-        self,
-        db_name: str,
-        *,
-        max_retries: int = 30,
-        retry_delay: int = 2,
-    ) -> ResyncStatusResponse:
-        """
-        Wait until the resync operation on this node reports Stopped, then
-        return its final status.
-
-        :param db_name: Database name to poll.
-        :param max_retries: Number of polls before timing out.
-        :param retry_delay: Seconds between polls.
-        """
-        return await self._wait_for_resync_state(
-            db_name,
-            ResyncState.STOPPED,
             max_retries=max_retries,
             retry_delay=retry_delay,
         )
@@ -3082,14 +3024,3 @@ class SyncGatewayUserClient(_SyncGatewayBase):
         """
         with self._tracer.start_as_current_span("delete_public_session", attributes={"sg.database.name": db_name}):
             await self._send_request("delete", f"/{db_name}/_session")
-
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        await self.close()
