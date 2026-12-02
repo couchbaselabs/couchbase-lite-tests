@@ -104,8 +104,9 @@ class TestSystemMultipeer(CBLTestClass):
             update_testserver = random.randint(0, NUM_DEVICES - 1)
 
             insert_count = random.randint(1, MAX_DOCS_PER_CRUD)
-            delete_count = random.randint(1, MAX_DOCS_PER_CRUD)
-            update_count = random.randint(1, MAX_DOCS_PER_CRUD)
+            # Never ask for more docs than exist: the doc count drifts with the random inserts and deletes
+            delete_count = random.randint(1, min(MAX_DOCS_PER_CRUD, len(doc_ids) // 2))
+            update_count = random.randint(1, min(MAX_DOCS_PER_CRUD, len(doc_ids) - delete_count))
             num_updates = random.randint(1, 3)
 
             crud_ids = random.sample(doc_ids, (delete_count + update_count))  # to ensure no overlaps in IDs
