@@ -1,18 +1,21 @@
+import asyncio
+import contextlib
 import json
 import ssl
 import tempfile
 import urllib.parse
 import uuid
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from json import dumps
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Self, cast
 from urllib.parse import urljoin
 
 import pyjson5 as json5
 import tenacity
-from aiohttp import TCPConnector
+from aiohttp import ClientError, ClientResponse, ClientTimeout, TCPConnector
 from opentelemetry.trace import get_tracer
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -182,6 +185,103 @@ class ReplicationStatus(_EdgeServerModel):
 
 
 _REPLICATION_LIST = TypeAdapter(list[ReplicationStatus])
+
+
+@dataclass(frozen=True)
+class ConfigReloadResult:
+    """What ``POST /_config/_reload`` answered.  A 422 or 304 is a result here, not an error."""
+
+    status: int
+    """The HTTP status: 200 applied, 304 unchanged, 401/403 not an admin, 422 nothing applied"""
+
+    body: dict[str, Any] = field(default_factory=dict)
+    """The JSON body, or empty if there was none (as for a 304)"""
+
+    @property
+    def reason(self) -> str:
+        """Why a reload was refused (``reason`` in the body), or an empty string"""
+        return str(self.body.get("reason", ""))
+
+    @property
+    def users(self) -> dict[str, Any]:
+        """The ``users`` section of a 200 (``added``, ``removed``, ``modified``, ``anonymous_access``)"""
+        return cast(dict[str, Any], self.body.get("users", {}))
+
+    @property
+    def configuration(self) -> list[list[str]]:
+        """The ``configuration`` section of a 200: ``[type, keyspace, item]`` for each config change"""
+        return cast(list[list[str]], self.body.get("configuration", []))
+
+
+class ChangesStream:
+    """
+    A changes feed that Edge Server keeps open (``longpoll`` with a heartbeat, ``continuous`` or ``sse``),
+    read in the background so a test can do other things while it runs.  Use it as an async context
+    manager, or call :meth:`close`.
+    """
+
+    def __init__(self, response: ClientResponse) -> None:
+        self.__response = response
+        self.__chunks: list[str] = []
+        self.__ended = asyncio.Event()
+        self.__task = asyncio.create_task(self.__read())
+
+    @property
+    def raw(self) -> str:
+        """Everything Edge Server has sent on the feed so far"""
+        return "".join(self.__chunks)
+
+    @property
+    def ended(self) -> bool:
+        """Whether Edge Server has closed the feed (or the connection dropped)"""
+        return self.__ended.is_set()
+
+    async def __read(self) -> None:
+        try:
+            async for chunk in self.__response.content.iter_any():
+                self.__chunks.append(chunk.decode(errors="replace"))
+        except (ClientError, TimeoutError):
+            pass
+        finally:
+            self.__ended.set()
+
+    async def wait_until_ended(self, timeout: float) -> bool:
+        """
+        :param timeout: Seconds to wait
+        :return: True if the feed ended within `timeout`
+        """
+        try:
+            await asyncio.wait_for(self.__ended.wait(), timeout)
+            return True
+        except TimeoutError:
+            return False
+
+    async def wait_for_text(self, text: str, timeout: float) -> bool:
+        """
+        :param text: Text to wait for, such as a document ID
+        :param timeout: Seconds to wait
+        :return: True if `text` arrived on the feed within `timeout`
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while text not in self.raw:
+            if self.ended or loop.time() >= deadline:
+                return text in self.raw
+            await asyncio.sleep(0.25)
+        return True
+
+    async def close(self) -> None:
+        """Stops reading and closes the connection.  Safe to call more than once."""
+        self.__task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.__task
+        self.__response.close()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()
 
 
 class EdgeServerVersion(CouchbaseVersion):
@@ -1099,6 +1199,61 @@ class EdgeServer:
             f"Replication {replication_id} on {self.hostname} stopped without a {expected} error: {replication}"
         )
         return error
+
+    async def reload_config(self) -> ConfigReloadResult:
+        """
+        Asks Edge Server to re-read its config file and users file (``POST /_config/_reload``).
+        Write the files first, e.g. with :func:`EdgeServerManager.write_live_config` and
+        :func:`EdgeServerManager.write_file`.
+
+        :return: The status and body; a 304 or 422 is returned, not raised
+        """
+        with self.__tracer.start_as_current_span("reload_config"):
+            writer = get_next_writer()
+            writer.write_begin(f"Edge Server [{self.__hostname}] -> POST /_config/_reload", "")
+            resp = await self.__session.request("post", "/_config/_reload")
+            async with resp:
+                text = await resp.text()
+            writer.write_end(f"Edge Server [{self.__hostname}] <- POST /_config/_reload {resp.status}", text)
+            body: Any = {}
+            if text and resp.content_type.startswith("application/json"):
+                with contextlib.suppress(ValueError):
+                    body = json.loads(text)
+            return ConfigReloadResult(resp.status, body if isinstance(body, dict) else {})
+
+    async def open_changes_stream(
+        self,
+        db_name: str,
+        scope: str = "",
+        collection: str = "",
+        *,
+        feed: str = "sse",
+        heartbeat_ms: int = 5000,
+        doc_ids: list[str] | None = None,
+    ) -> ChangesStream:
+        """
+        Opens a changes feed that stays open, from the current sequence (``since=now``).  Edge Server
+        sends a heartbeat, so the feed has no timeout: a ``longpoll`` ends with the first change (pass
+        `doc_ids` to wait for specific documents only), ``continuous`` and ``sse`` run until closed.
+
+        :param feed: ``longpoll``, ``continuous`` or ``sse``
+        :param heartbeat_ms: Heartbeat interval in ms (Edge Server clamps it to 5000-60000)
+        :param doc_ids: Only report these documents (``filter=doc_ids``)
+        :raises CblEdgeServerBadResponseError: If Edge Server refuses the request
+        """
+        keyspace = self.keyspace_builder(db_name, scope, collection)
+        query = {"feed": feed, "since": "now", "heartbeat": str(heartbeat_ms)}
+        if doc_ids:
+            query["filter"] = "doc_ids"
+            query["doc_ids"] = ",".join(doc_ids)
+        path = f"/{keyspace}/_changes?{urllib.parse.urlencode(query)}"
+        with self.__tracer.start_as_current_span("open_changes_stream", attributes={"cbl.feed": feed}):
+            resp = await self.__session.request("get", path, timeout=ClientTimeout(total=None, sock_read=None))
+            if resp.status != 200:
+                async with resp:
+                    text = await resp.text()
+                raise CblEdgeServerBadResponseError(resp.status, f"GET {path} returned {resp.status}", body=text)
+            return ChangesStream(resp)
 
     async def create_session(self, db_name: str, one_time: bool | str | None = True) -> dict:
         """

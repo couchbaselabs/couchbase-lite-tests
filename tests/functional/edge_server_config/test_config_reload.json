@@ -1,0 +1,61 @@
+{
+    "$schema": "https://packages.couchbase.com/couchbase-edge-server/config_schema.json",
+    "interface": "0.0.0.0:59840",
+    "enable_anonymous_users": false,
+    "enable_user_access_control": true,
+    "users": "/home/ec2-user/user/config_reload_users.json",
+    "databases": {
+        "travel": {
+            "path": "/home/ec2-user/database/travel.cblite2",
+            "enable_client_writes": true,
+            "enable_client_sync": true,
+            "enable_adhoc_queries": true,
+            "collections": [
+                "travel.hotels",
+                "travel.airlines",
+                "travel.landmarks"
+            ],
+            "queries": {
+                "hotel_ids": {
+                    "statement": "SELECT meta().id FROM travel.hotels LIMIT 5",
+                    "allow": {
+                        "collections": [
+                            "travel.hotels"
+                        ]
+                    }
+                },
+                "airline_ids": {
+                    "statement": "SELECT meta().id FROM travel.airlines LIMIT 5",
+                    "allow": {
+                        "collections": [
+                            "travel.airlines"
+                        ]
+                    }
+                }
+            }
+        },
+        "names": {
+            "path": "/home/ec2-user/database/names.cblite2",
+            "enable_client_writes": true,
+            "enable_client_sync": true
+        }
+    },
+    "logging": {
+        "console": true,
+        "file": {
+            "dir": "/home/ec2-user/log",
+            "format": "text"
+        },
+        "domains": {
+            "Listener": "info",
+            "Server": "info",
+            "REST": "info",
+            "Replicate": "info",
+            "ClientSync": "info"
+        },
+        "audit": {
+            "file": "replaced-at-runtime",
+            "enable": "*"
+        }
+    }
+}

@@ -360,3 +360,80 @@ async def test_start_replication_returns_the_task_id(tmp_path: Path, monkeypatch
     async with replicate_server(tmp_path, monkeypatch, [None]) as client:
         task_id = await client.start_replication("ws://sgw/db", "db", "user", "pass", False, True)
     assert task_id == 3
+
+
+@asynccontextmanager
+async def serving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, app: web.Application) -> AsyncIterator[EdgeServer]:
+    """A client for an Edge Server played by ``app``."""
+    monkeypatch.setattr(_HttpLogWriter, "_HttpLogWriter__record_path", tmp_path / "http_log")
+    server = TestServer(app)
+    await server.start_server()
+    client = EdgeServer(
+        server.host, config_file=write_config(tmp_path, "local.json", {"interface": f"{server.host}:{server.port}"})
+    )
+    try:
+        yield client
+    finally:
+        await client.close()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_reload_config_returns_every_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [
+        web.json_response({"ok": True, "configuration": [["removed", "/db.s.c"]], "users": {"added": ["a"]}}),
+        web.Response(status=304),
+        web.json_response({"error": "Unprocessable Entity", "reason": "Invalid config: no"}, status=422),
+    ]
+
+    async def reload(request: web.Request) -> web.Response:
+        return answers.pop(0)
+
+    app = web.Application()
+    app.router.add_post("/_config/_reload", reload)
+    async with serving(tmp_path, monkeypatch, app) as client:
+        applied, unchanged, refused = [await client.reload_config() for _ in range(3)]
+
+    assert (applied.status, applied.configuration, applied.users) == (200, [["removed", "/db.s.c"]], {"added": ["a"]})
+    assert (unchanged.status, unchanged.body, unchanged.reason) == (304, {}, "")
+    assert (refused.status, refused.reason) == (422, "Invalid config: no")
+
+
+@pytest.mark.asyncio
+async def test_changes_stream_reads_until_edge_server_closes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    queries: list[dict[str, str]] = []
+
+    async def changes(request: web.Request) -> web.StreamResponse:
+        queries.append(dict(request.query))
+        response = web.StreamResponse()
+        await response.prepare(request)
+        await response.write(b"event: put\nid: 7\ndata: doc1\n\n")
+        return response
+
+    app = web.Application()
+    app.router.add_get("/db.s.c/_changes", changes)
+    async with (
+        serving(tmp_path, monkeypatch, app) as client,
+        await client.open_changes_stream("db", "s", "c", feed="longpoll", doc_ids=["doc1", "doc2"]) as feed,
+    ):
+        assert await feed.wait_until_ended(5)
+        assert await feed.wait_for_text("doc1", 1)
+
+    assert feed.ended and "data: doc1" in feed.raw
+    assert queries == [
+        {"feed": "longpoll", "since": "now", "heartbeat": "5000", "filter": "doc_ids", "doc_ids": "doc1,doc2"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_changes_stream_raises_when_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def changes(request: web.Request) -> web.Response:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+
+    app = web.Application()
+    app.router.add_get("/db/_changes", changes)
+    async with serving(tmp_path, monkeypatch, app) as client:
+        with pytest.raises(CblEdgeServerBadResponseError) as error:
+            await client.open_changes_stream("db")
+
+    assert error.value.code == 401

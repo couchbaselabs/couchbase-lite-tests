@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import aiofiles
 import tenacity
@@ -27,6 +28,8 @@ from cbltest.logging import cbl_warning
 from cbltest.shell2http import DEFAULT_SHELL2HTTP_TIMEOUT, Shell2HttpClient
 from cbltest.utils import async_retry_assert
 from cbltest.version import VERSION
+
+LIVE_CONFIG_PATH = "/opt/couchbase-edge-server/etc/config.json"
 
 
 async def _read_config(config_file: str) -> dict:
@@ -295,6 +298,17 @@ class EdgeServerManager:
                 payload["content"] = content
 
             await self._call_sidecar("post", "/write-file", JSONDictionary(payload))
+
+    async def write_live_config(self, config: Mapping[str, Any]) -> None:
+        """
+        Overwrite the config file the running Edge Server reads, without restarting it.  Call
+        :func:`EdgeServer.reload_config` to apply it.  The client keeps the port and scheme of the
+        config it was built with, so do not change ``interface`` or ``https`` this way.
+
+        :param config: The new config
+        """
+        with self.__tracer.start_as_current_span("write live edge server config"):
+            await self.write_file(LIVE_CONFIG_PATH, json.dumps(config, indent=2))
 
     async def collect_logs(self, output_dir: Path) -> Path:
         """
