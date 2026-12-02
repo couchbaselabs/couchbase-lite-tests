@@ -10,15 +10,23 @@
 #include "StringUtil.h"
 #include "ZipUtil.h"
 
+// log
+#include "Log.h"
+
 // lib
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <random>
+#include <thread>
 #include <utility>
 
 using namespace std;
 using namespace ts::support;
 using namespace ts::support::precond;
 using namespace ts::support::error;
+using namespace ts::log;
+using namespace std::chrono_literals;
 
 namespace fs = std::filesystem;
 
@@ -27,6 +35,34 @@ namespace fs = std::filesystem;
 #define DATASET_EXTRACTED_DIR "extracted"
 
 namespace ts::cbl {
+    namespace {
+        void downloadWithRetry(const string &url, const string &destinationPath) {
+            constexpr auto kMaxBackoff = 30s;
+            constexpr auto kDeadline = 150s;
+
+            auto deadline = chrono::steady_clock::now() + kDeadline;
+            auto backoff = chrono::milliseconds{1s};
+            mt19937 rng{random_device{}()};
+            uniform_real_distribution<double> jitter{0.8, 1.2};
+            for (int attempt = 1;; attempt++) {
+                try {
+                    FileDownloader::download(url, destinationPath);
+                    return;
+                } catch (const DownloadError &e) {
+                    auto wait = chrono::duration_cast<chrono::milliseconds>(backoff * jitter(rng));
+                    if (!e.retryable() || chrono::steady_clock::now() + wait > deadline) {
+                        throw DownloadError(string(e.what()) + " (attempt " + to_string(attempt) + ")", e.retryable(),
+                                            e.status());
+                    }
+                    Log::log(LogLevel::warning, "%s (attempt %d), retrying in %lldms",
+                             e.what(), attempt, (long long)wait.count());
+                    this_thread::sleep_for(wait);
+                    backoff = min<chrono::milliseconds>(backoff * 2, kMaxBackoff);
+                }
+            }
+        }
+    }
+
     static FLSliceResult xor_cipher(FLSlice input) {
         FLSliceResult result = FLSliceResult_New(input.size);
         for (int i = 0; i < input.size; ++i) {
@@ -242,7 +278,7 @@ namespace ts::cbl {
         }
 
         auto datasetURL = string(DATASET_BASE_URL) + relativePath;
-        FileDownloader::download(datasetURL, datasetPath.string());
+        downloadWithRetry(datasetURL, datasetPath.string());
         return datasetPath.string();
     }
 
@@ -269,7 +305,10 @@ namespace ts::cbl {
         string blobPath;
         try {
             blobPath = downloadDatasetFileIfNecessary("blobs/" + name);
-        } catch (const runtime_error &e) {
+        } catch (const DownloadError &e) {
+            if (e.status() != 404) {
+                throw;
+            }
             throw logic_error("Blob '" + name + "' not found in dataset: " + e.what());
         }
         ifstream ifs(blobPath, ios::in | ios::binary);

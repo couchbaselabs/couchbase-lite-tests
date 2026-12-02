@@ -5,6 +5,9 @@ namespace ts::jni {
     static JavaVM* g_JavaVM;
     static jclass g_FileDownloaderClass;
     static jmethodID g_DownloadMethod;
+    static jclass g_DownloadExceptionClass;
+    static jfieldID g_DownloadStatusField;
+    static jfieldID g_DownloadRetryableField;
 
     JNIEnv* getJNIEnv(bool* didAttach) {
         if (!g_JavaVM) {
@@ -42,6 +45,18 @@ namespace ts::jni {
         return g_DownloadMethod;
     }
 
+    jclass downloadExceptionClass() {
+        return g_DownloadExceptionClass;
+    }
+
+    jfieldID downloadStatusField() {
+        return g_DownloadStatusField;
+    }
+
+    jfieldID downloadRetryableField() {
+        return g_DownloadRetryableField;
+    }
+
     bool init(JNIEnv* env) {
         jclass localClass = env->FindClass("com/couchbase/lite/testserver/util/FileDownloader");
         if (!localClass) {
@@ -55,7 +70,24 @@ namespace ts::jni {
         }
 
         g_DownloadMethod = env->GetStaticMethodID(g_FileDownloaderClass, "download", "(Ljava/lang/String;Ljava/lang/String;)V");
-        return (g_DownloadMethod != nullptr);
+        if (!g_DownloadMethod) {
+            return false;
+        }
+
+        jclass localExceptionClass = env->FindClass("com/couchbase/lite/testserver/util/FileDownloader$DownloadException");
+        if (!localExceptionClass) {
+            return false;
+        }
+
+        g_DownloadExceptionClass = reinterpret_cast<jclass>(env->NewGlobalRef(localExceptionClass));
+        env->DeleteLocalRef(localExceptionClass);
+        if (!g_DownloadExceptionClass) {
+            return false;
+        }
+
+        g_DownloadStatusField = env->GetFieldID(g_DownloadExceptionClass, "status", "I");
+        g_DownloadRetryableField = env->GetFieldID(g_DownloadExceptionClass, "retryable", "Z");
+        return (g_DownloadStatusField != nullptr && g_DownloadRetryableField != nullptr);
     }
 
     void cleanup() {
@@ -63,8 +95,14 @@ namespace ts::jni {
         if (env && g_FileDownloaderClass) {
             env->DeleteGlobalRef(g_FileDownloaderClass);
         }
+        if (env && g_DownloadExceptionClass) {
+            env->DeleteGlobalRef(g_DownloadExceptionClass);
+        }
         g_FileDownloaderClass = nullptr;
         g_DownloadMethod = nullptr;
+        g_DownloadExceptionClass = nullptr;
+        g_DownloadStatusField = nullptr;
+        g_DownloadRetryableField = nullptr;
     }
 }
 
