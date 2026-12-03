@@ -148,6 +148,7 @@ async def _pinned_replication(
         enable_document_listener=replicator_type == ReplicatorType.PULL,
         headers=pin,
     )
+    replicator.add_default_collection()
     await replicator.start()
     status = await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
     assert status.error is None, (
@@ -370,6 +371,7 @@ class TestISGRLoadBalancer(CBLTestClass):
             pinned_server_cert=sg1.tls_cert(),
             enable_document_listener=True,
         )
+        replicator.add_default_collection()
         await replicator.start()
         status = await replicator.wait_for(ReplicatorActivityLevel.STOPPED)
         assert status.error is None, f"Pull from SG1 failed: {status.error}"
