@@ -20,6 +20,7 @@ from cbltest.api.replicator_types import (
 from cbltest.api.syncgateway import DocumentUpdateEntry, SyncGateway
 from cbltest.api.test_functions import compare_doc_results_p2p, compare_local_and_remote
 from cbltest.api.testserver import CouchbaseLiteFeature
+from cbltest.logging import cbl_warning
 from shared.multipeer_test_helpers import build_group_transports
 
 
@@ -97,8 +98,14 @@ class TestSystemMultipeer(CBLTestClass):
 
         await asyncio.sleep(CRUD_INTERVAL.total_seconds())
 
+        # A mismatch is logged and the test carries on, so a stuck document doesn't cut the run short.
+        # All mismatches are reported when the run ends.
+        mismatches: list[str] = []
+        round_no = 0
+
         self.mark_test_step(f"Starting the System test for {NUM_DEVICES} devices ")
         while datetime.now(UTC) < end_time:
+            round_no += 1
             insert_testserver = random.randint(0, NUM_DEVICES - 1)
             delete_testserver = random.randint(0, NUM_DEVICES - 1)
             update_testserver = random.randint(0, NUM_DEVICES - 1)
@@ -187,10 +194,20 @@ class TestSystemMultipeer(CBLTestClass):
                 self.mark_test_step(
                     f"Verify that device {device_idx} has the same document IDs and revisions as device 1"
                 )
-                compare_doc_results_p2p(all_docs_results[0]["_default._default"], all_docs["_default._default"])
+                try:
+                    compare_doc_results_p2p(all_docs_results[0]["_default._default"], all_docs["_default._default"])
+                except AssertionError as e:
+                    mismatch = f"Round {round_no} at {datetime.now(UTC):%H:%M:%S} UTC: device {device_idx} != device 1"
+                    cbl_warning(f"{mismatch} (continuing)\n{e}")
+                    mismatches.append(f"{mismatch}\n{e}")
 
         self.mark_test_step("Stopping all multipeer replicators")
         await asyncio.gather(*[r.stop() for r in multipeer_replicators])
+
+        assert not mismatches, (
+            f"Devices differed {len(mismatches)} times in {round_no} rounds. First and last:\n"
+            f"{mismatches[0]}\n...\n{mismatches[-1]}"
+        )
 
     @pytest.mark.asyncio(loop_scope="session")
     @pytest.mark.parametrize(
