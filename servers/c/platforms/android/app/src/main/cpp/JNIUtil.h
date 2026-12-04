@@ -8,4 +8,7 @@ namespace ts::jni {
 
     jclass fileDownloaderClass();
     jmethodID fileDownloaderDownloadMethod();
+    jclass downloadExceptionClass();
+    jfieldID downloadStatusField();
+    jfieldID downloadRetryableField();
 }
