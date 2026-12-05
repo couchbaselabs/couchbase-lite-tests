@@ -69,6 +69,11 @@ def listen_port(platform: str) -> int:
     return 5173 if platform == "js" else 8080
 
 
+# A React Native test server serves nothing: the app connects back to the pytest
+# WebSocket router on this port of the host instead.
+REACT_NATIVE_ROUTER_PORT = 8765
+
+
 class TestServer(ABC):
     """
     An abstract base class for managing Couchbase Lite test servers on various platforms.

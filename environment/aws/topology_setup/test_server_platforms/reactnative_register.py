@@ -11,6 +11,7 @@ from environment.aws.common.io import unzip_directory, zip_directory
 from environment.aws.common.output import header
 from environment.aws.topology_setup.test_server import (
     DOWNLOADED_TEST_SERVER_DIR,
+    REACT_NATIVE_ROUTER_PORT,
     TEST_SERVER_DIR,
     TestServer,
 )
@@ -24,8 +25,6 @@ RN_TEST_SERVER_DIR = TEST_SERVER_DIR / "reactnative"
 ZIP_FOLDER_NAME = "compressed"
 ZIP_DIR = RN_TEST_SERVER_DIR / ZIP_FOLDER_NAME
 
-# The test server app connects back to the pytest WebSocket router on this port.
-WS_PORT = 8765
 APP_BUNDLE_ID = "com.cbltestserver"
 
 
@@ -41,7 +40,7 @@ def _host_ws_url() -> str:
         if netifaces.AF_INET in addrs:
             ip = addrs[netifaces.AF_INET][0].get("addr", "")
             if ip and not ip.startswith("169.254") and not ip.startswith("127."):
-                return f"ws://{ip}:{WS_PORT}"
+                return f"ws://{ip}:{REACT_NATIVE_ROUTER_PORT}"
 
     raise RuntimeError("Cannot determine a host IP address that the test device can reach")
 
