@@ -35,8 +35,9 @@ interface AutoConnectParams {
 const MAX_LOG_LINES = 200;
 const AUTO_CONNECT_DELAY_MS = 1000;
 // The app is launched while the environment is set up, which can be minutes
-// before pytest starts the WebSocket router, and pytest restarts the router for
-// every test. So keep retrying until the router answers instead of giving up.
+// before pytest starts the WebSocket router, and the router closes the
+// connection when a request times out. So keep retrying until the router
+// answers instead of giving up.
 const AUTO_CONNECT_RETRY_INTERVAL_MS = 2000;
 
 const App: React.FC = () => {
