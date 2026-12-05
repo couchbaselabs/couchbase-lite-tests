@@ -369,9 +369,9 @@ Create `environment/aws/config.json`:
 
 ---
 
-## 8. Run the dev_e2e Tests
+## 8. Run the Functional Tests
 
-Running tests requires two coordinated steps: starting pytest (which creates the WS server) and launching the app (which connects to it).
+Running tests requires two steps: starting pytest (which creates the WS server) and launching the app (which connects to it). The order does not matter: the app retries its connection until pytest is listening.
 
 ### 8.1 Activate the Virtual Environment
 
@@ -389,24 +389,24 @@ python -m pytest tests/functional/ \
   --config environment/aws/config.json \
   -v \
   --timeout=120 \
-  -k "not listener and not multipeer and not filter and not custom_conflict" \
+  -m min_test_servers \
+  --dataset-version 3.2 \
   --tb=short \
   2>&1 | tee /tmp/rn_test_results.log &
 ```
 
+This is the same selection the CI pipelines use. `--dataset-version 3.2` is needed because React Native bundles the CBL JS datasets, which are the 3.2 dataset.
+
 pytest will:
 1. Start a WebSocket server on port 8765.
-2. Wait up to 30 seconds for the React Native app to connect.
+2. Wait for the React Native app to connect.
 3. Begin sending test commands once connected.
 
 ### 8.3 Wait for the WebSocket Server
 
-Give pytest a moment to start listening:
+Optionally, verify that pytest is listening (the app can also be launched first; it keeps retrying until pytest is up):
 
 ```bash
-sleep 2
-
-# Verify it's listening
 lsof -i :8765 | grep LISTEN
 ```
 
@@ -431,9 +431,11 @@ xcrun simctl launch booted com.cbltestserver \
 
 The app will:
 1. Read the launch arguments.
-2. Connect to `ws://localhost:8765`.
+2. Connect to `ws://localhost:8765`, retrying until pytest is listening (there is no retry limit).
 3. Send a hello message: `{"device": "ws0", "apiVersion": 1}`.
 4. Begin processing test commands from pytest.
+
+If a request times out, pytest's router closes the connection and the app reconnects by itself, so you do not need to relaunch it between tests.
 
 ### 8.5 What Happens Next
 
@@ -468,7 +470,6 @@ python -m pytest client/smoke_tests/ \
 ### 9.2 Launch the App
 
 ```bash
-sleep 2
 xcrun simctl terminate booted com.cbltestserver 2>/dev/null || true
 xcrun simctl launch booted com.cbltestserver \
   -deviceID "ws0" \
@@ -531,7 +532,6 @@ python -m pytest tests/functional/test_basic_replication.py::TestBasicReplicatio
   2>&1 | tee /tmp/rn_single_test.log &
 
 # Launch the app
-sleep 2
 xcrun simctl terminate booted com.cbltestserver 2>/dev/null || true
 xcrun simctl launch booted com.cbltestserver -deviceID "ws0" -wsURL "ws://localhost:8765"
 
@@ -547,46 +547,53 @@ Add `--tb=long` to the pytest command for detailed stack traces on failures.
 
 ## 11. Known Limitations and Expected Failures
 
-The React Native server does **not** support all features of the native test servers. The following tests will fail or be skipped:
+The React Native server does **not** support all features of the native test servers, but you do not need `-k` exclusion filters to work around that. The client's feature gates (`supports()` in `client/src/cbltest/api/testserver.py`) skip those tests on their own:
 
-| Feature | Tests Affected | Reason |
-|---------|---------------|--------|
-| Custom push/pull filters | `test_replication_filter.py` (partially) | JS callback functions cannot cross the RN native bridge |
-| Custom conflict resolvers | `test_custom_conflict.py` | Same bridge limitation |
-| URLEndpointListener | `test_listener.py` (smoke), listener tests | Not implemented in `cbl-reactnative` (returns 501) |
-| Multipeer replication | `test_multipeer.py` | Not implemented in `cbl-reactnative` (returns 501) |
-| CBL 4.0 upgrade tests | `test_replication_upgrade.py` | Requires CBL >= 4.0 and working conflict resolvers |
+| Feature | Handling |
+|---------|----------|
+| Version vectors, legacy P2P, custom conflict resolvers | Not supported by `cbl-reactnative` yet, so the client gates them off and the tests skip themselves |
+| Multipeer / P2P | Multipeer is native iOS/Android only, and those tests live in `tests/multiplatform`, which `tests/functional` does not collect |
+| Stress tests | Skipped unless `--stress` is passed |
+| Tests needing an Edge Server, load balancer or extra Sync Gateways | Skip themselves when the local backend cannot meet their `min_*` marker |
 
-### Recommended Filters
+### Recommended Command
 
-To skip all known-unsupported tests:
+No filters are needed. Use the CI-equivalent selection:
 
 ```bash
 python -m pytest tests/functional/ \
   --config environment/aws/config.json \
   -v --timeout=300 \
-  --ignore=tests/functional/test_custom_conflict.py \
-  --ignore=tests/functional/test_replication_upgrade.py \
-  -k "not listener and not multipeer and not filter and not custom_conflict and not filter_removed_access" \
+  -m min_test_servers \
+  --dataset-version 3.2 \
   --tb=short
 ```
 
+Use Sync Gateway 4.x for the local backend (see the failures below).
+
 ### Expected Results Summary
 
-| Test File | Expected |
-|-----------|----------|
-| `test_basic_replication.py` | PASS |
-| `test_fest.py` | PASS |
-| `test_query_consistency.py` | PASS |
-| `test_replication_behavior.py` | PASS |
-| `test_replication_blob.py` | PASS |
-| `test_replication_xdcr.py` | PASS |
-| `test_replication_auto_purge.py` | MIXED (most pass; `filter_removed_access` fails) |
-| `test_replication_filter.py` | MIXED (channel/docID filters pass; custom callbacks fail) |
-| `test_encrypted_properties.py` | SKIP (C platform only) |
-| `test_custom_conflict.py` | FAIL |
-| `test_replication_upgrade.py` | FAIL |
-| `test_multipeer.py` | SKIP |
+Verified on 2026-12-05 with the command above (no `-k`), Sync Gateway 4.0.7 and `cbl-reactnative` 1.1.1:
+
+| Platform | Passed | Failed | Skipped | Duration |
+|----------|--------|--------|---------|----------|
+| iOS simulator | 107 | 1 | 71 | about 13 min |
+| Android emulator | 106 | 1 | 71 | about 22 min (with `test_oversized_attachment_push` excluded) |
+
+### Known Failures
+
+| Test | Platform | Reason |
+|------|----------|--------|
+| `test_jwt_user_revoked_during_continuous_replication` | iOS and Android | Needs Sync Gateway 4.2 or later (CBG-5909). Older versions keep a deleted user's live replication open, so the replicator stays IDLE instead of stopping with an auth error. This is the one failure in each run above. |
+| `test_oversized_attachment_push` | Android | `cbl-reactnative` hands blob bytes to native code as a number array, so its 50 MB blob runs the app out of memory or past the 120 s request timeout, and the busy app can make the next tests time out too. iOS passes it. Tracked in [CBL-9504](https://couchbasecloud.atlassian.net/browse/CBL-9504). |
+
+### Sync Gateway Version
+
+Use Sync Gateway 4.x. Against Sync Gateway 3.x:
+- Every test that creates a database through `Cluster.create_database` fails with HTTP 400 `unknown field: index` (the client adds `index.num_replicas`).
+- Sync Gateway 3.2 can hang reopening a bucket it just closed (seen in the delta-sync and rev_messages tests).
+
+The Android app sets `android:largeHeap="true"`, so `test_push_replication_for_20mb_doc` passes on the emulator.
 
 ---
 
@@ -704,11 +711,12 @@ source .venv/bin/activate
 python -m pytest tests/functional/ \
   --config environment/aws/config.json \
   -v --timeout=120 \
-  -k "not listener and not multipeer and not filter and not custom_conflict" \
+  -m min_test_servers \
+  --dataset-version 3.2 \
   --tb=short \
   2>&1 | tee /tmp/rn_test_results.log &
 
-sleep 2
+# The app retries until pytest is listening, so launch order does not matter
 xcrun simctl terminate booted com.cbltestserver 2>/dev/null || true
 xcrun simctl launch booted com.cbltestserver \
   -deviceID "ws0" -wsURL "ws://localhost:8765"
