@@ -69,6 +69,7 @@ environment/
 │           ├── swift_register.py       # swift_ios
 │           ├── java_register.py        # jak_android, jak_desktop, jak_webservice
 │           ├── js_register.py          # js
+│           ├── reactnative_register.py # reactnative_android, reactnative_ios
 │           ├── exe_bridge.py           # ExeBridge for desktop/CLI servers
 │           ├── macos_bridge.py
 │           ├── android_bridge.py       # ADB
@@ -167,13 +168,16 @@ Abstract interface: `validate()`, `install()`, `run()`, `stop()`, `uninstall()`,
 
 ### Platform Registrations
 
-| File                 | Platform Keys                                                    | Bridge Types                                             |
-| -------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
-| `c_register.py`      | `c_macos`, `c_linux_x86_64`, `c_windows`, `c_ios`, `c_android`   | `ExeBridge`, `iOSBridge`, `AndroidBridge`                |
-| `dotnet_register.py` | `dotnet_macos`, `dotnet_windows`, `dotnet_ios`, `dotnet_android` | `ExeBridge`, `macOSBridge`, `iOSBridge`, `AndroidBridge` |
-| `swift_register.py`  | `swift_ios`                                                      | `iOSBridge`                                              |
-| `java_register.py`   | `jak_android`, `jak_desktop`, `jak_webservice`                   | `AndroidBridge`, `ExeBridge`                             |
-| `js_register.py`     | `js`                                                             | `ExeBridge`                                              |
+| File                      | Platform Keys                                                    | Bridge Types                                             |
+| ------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `c_register.py`           | `c_macos`, `c_linux_x86_64`, `c_windows`, `c_ios`, `c_android`   | `ExeBridge`, `iOSBridge`, `AndroidBridge`                |
+| `dotnet_register.py`      | `dotnet_macos`, `dotnet_windows`, `dotnet_ios`, `dotnet_android` | `ExeBridge`, `macOSBridge`, `iOSBridge`, `AndroidBridge` |
+| `swift_register.py`       | `swift_ios`                                                      | `iOSBridge`                                              |
+| `java_register.py`        | `jak_android`, `jak_desktop`, `jak_webservice`                   | `AndroidBridge`, `ExeBridge`                             |
+| `js_register.py`          | `js`                                                             | `ExeBridge`                                              |
+| `reactnative_register.py` | `reactnative_android`, `reactnative_ios`                         | `AndroidBridge`, `iOSBridge`                             |
+
+React Native test servers serve no HTTP. Like `js`, they connect back to the pytest WebSocket router (`connects_back_over_websocket()` in `setup_topology.py` covers both), but on the fixed port 8765 (`REACT_NATIVE_ROUTER_PORT` in `test_server.py`), so their config entry is `ws://localhost:8765/ws<N>` with transport `ws`.
 
 ### Topology JSON Shape
 

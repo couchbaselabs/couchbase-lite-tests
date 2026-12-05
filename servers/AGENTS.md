@@ -188,6 +188,7 @@ Each platform is registered for AWS deployment in [environment/aws/topology_setu
 | `swift_register.py` | `swift_ios` |
 | `java_register.py` | `jak_android`, `jak_desktop`, `jak_webservice` |
 | `js_register.py` | `js` |
+| `reactnative_register.py` | `reactnative_android`, `reactnative_ios` |
 
 ## Rules
 

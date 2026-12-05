@@ -6,8 +6,8 @@ All Jenkins pipelines for building test servers, provisioning AWS environments, 
 
 You own everything under `jenkins/`:
 - `jenkins/pipelines/shared/` — scripts used by **all** pipelines
-- `jenkins/pipelines/functional/` — pipelines that run `tests/functional`: one per CBL platform (`android`, `c`, `dotnet`, `ios`, `java`, `javascript`) plus `sgw` (`-m min_sync_gateways`) and `es` (`-m min_edge_servers`)
-- `jenkins/pipelines/main/` — daily triggers: `cbl/` starts `functional-e2e-<platform>` for the latest build of every CBL train; `sgw/` starts `functional/sgw` for new Sync Gateway builds; `es/` starts `functional/es` for new Edge Server builds
+- `jenkins/pipelines/functional/` — pipelines that run `tests/functional`: one per CBL platform (`android`, `c`, `dotnet`, `ios`, `java`, `javascript`, `reactnative_android`, `reactnative_ios`) plus `sgw` (`-m min_sync_gateways`) and `es` (`-m min_edge_servers`)
+- `jenkins/pipelines/main/` — daily triggers: `cbl/` starts `functional-e2e-<platform>` for the latest build of every CBL train (not yet React Native); `sgw/` starts `functional/sgw` for new Sync Gateway builds; `es/` starts `functional/es` for new Edge Server builds
 - `jenkins/pipelines/upg-sgw/` — SGW upgrade pipelines (`tests/upgrade_sgw`)
 - `jenkins/pipelines/multiplatform/` — multi-platform pipeline: runs `tests/multiplatform` with several test servers in one topology (`STRESS` runs its `stress/` tests instead)
 - `jenkins/pipelines/prebuild/` — test server prebuild pipeline
@@ -41,6 +41,8 @@ jenkins/
 │   │   ├── ios/                        #   Jenkinsfile + test.sh + teardown.sh + setup_test.py + config.json + topology_single_device.json
 │   │   ├── java/                       #   Jenkinsfile + desktop/ + webservice/ (each run_test.sh/.ps1 + teardown.sh/.ps1 + setup_test.py + config + topology)
 │   │   ├── javascript/                 #   Jenkinsfile + test.sh + teardown.sh + setup_test.py + config.json + topology_single_host.json
+│   │   ├── reactnative_android/        #   Same files as android/
+│   │   ├── reactnative_ios/            #   Same files as ios/
 │   │   ├── sgw/                        #   Every min_sync_gateways test (multi-SGW topology + load balancer)
 │   │   └── es/                         #   Every min_edge_servers test (own generate_topology(), topology.json)
 │   │
@@ -107,6 +109,8 @@ if __name__ == "__main__":
 | `functional/java/desktop/` | `topology_single_host.json` | `config_java_desktop.json` | `jak_desktop` | — |
 | `functional/java/webservice/` | `topology_single_host.json` | `config_java_webservice.json` | `jak_webservice` | — |
 | `functional/javascript/` | `topology_single_host.json` | `config.json` | `js` | — |
+| `functional/reactnative_android/` | `topology.json` | `config.json` | `reactnative_android` | — |
+| `functional/reactnative_ios/` | `topology_single_device.json` | `config.json` | `reactnative_ios` | — |
 | `functional/sgw/` | `topology.json` | `config.json` | `sgw` | — |
 | `upg-sgw/` | `topology.json` | `config.json` | `upg-sgw` | `setup_dir="upgrade_sgw"` |
 | `functional/es/` | **Custom** — `generate_topology()` | `config.json` | `es` | Calls `start_backend()` directly |
@@ -213,7 +217,7 @@ pipeline {
 
 ## Prebuild Pipeline (`prebuild/Jenkinsfile`)
 
-Supported platform values: `dotnet_windows`, `dotnet_macos`, `dotnet_ios`, `dotnet_android`, `jak_android`, `jak_desktop`, `jak_webservice`, `swift_ios`, `c_ios`, `c_android`, `c_linux_x86_64`, `c_macos`, `c_windows`, `js`.
+Supported platform values: `dotnet_windows`, `dotnet_macos`, `dotnet_ios`, `dotnet_android`, `jak_android`, `jak_desktop`, `jak_webservice`, `swift_ios`, `c_ios`, `c_android`, `c_linux_x86_64`, `c_macos`, `c_windows`, `js`, `reactnative_android`, `reactnative_ios`.
 
 ## Rules
 
