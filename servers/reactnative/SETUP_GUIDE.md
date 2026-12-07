@@ -584,7 +584,7 @@ Verified on 2026-12-05 with the command above (no `-k`), Sync Gateway 4.0.7 and 
 
 | Test | Platform | Reason |
 |------|----------|--------|
-| `test_jwt_user_revoked_during_continuous_replication` | iOS and Android | Needs Sync Gateway 4.2 or later (CBG-5909). Older versions keep a deleted user's live replication open, so the replicator stays IDLE instead of stopping with an auth error. This is the one failure in each run above. |
+| `test_jwt_user_revoked_during_continuous_replication` | iOS and Android | Sync Gateway 4.0.7 keeps a deleted user's live replication open, so the replicator stays IDLE instead of stopping with an auth error. The session and JWT tests target Sync Gateway 4.2, which CI uses. This is the one failure in each run above. |
 | `test_oversized_attachment_push` | Android | `cbl-reactnative` hands blob bytes to native code as a number array, so its 50 MB blob runs the app out of memory or past the 120 s request timeout, and the busy app can make the next tests time out too. iOS passes it. Tracked in [CBL-9504](https://couchbasecloud.atlassian.net/browse/CBL-9504). |
 
 ### Sync Gateway Version
