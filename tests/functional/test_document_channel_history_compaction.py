@@ -292,6 +292,9 @@ class TestDocumentChannelHistoryCompaction(CBLTestClass):
         sg = cblpytest.sync_gateways[0]
         sg_db = "db"
         doc_id = "doc1"
+        await self.skip_if_sgw_not(
+            sg, ">= 4.2.0", reason="needs the CBG-5748/CBG-5806 fix, before which a malformed keyspace returns 500"
+        )
 
         self.mark_test_step("Configure a Sync Gateway database with a channel-membership sync function")
         await cblpytest.clusters[0].create_database(sg_db, _CHANNEL_TRACKING_CONFIG)
@@ -301,22 +304,20 @@ class TestDocumentChannelHistoryCompaction(CBLTestClass):
 
         self.mark_test_step(
             "Attempt to get the document's channel history using a keyspace with an empty segment "
-            "(db..collection); check the request fails with 500 and the expected error message "
-            "(bug: CBG-5748 -- should be a 400, update this assertion once fixed)"
+            "(db..collection); check the request fails with 400 and the expected error message"
         )
         with pytest.raises(CblSyncGatewayBadResponseError) as empty_segment_exc:
             await sg._send_request("get", f"/{sg_db}.._default/_channel_history/{doc_id}")
-        assert empty_segment_exc.value.code == 500
+        assert empty_segment_exc.value.code == 400
         assert "keyspace fields cannot be empty" in str(empty_segment_exc.value)
 
         self.mark_test_step(
             "Attempt to get the document's channel history using a keyspace with an extra segment "
-            "(db.scope.collection.extra); check the request fails with 500 "
-            "(bug: CBG-5806 -- should be a 400, update this assertion once fixed)"
+            "(db.scope.collection.extra); check the request fails with 400"
         )
         with pytest.raises(CblSyncGatewayBadResponseError) as four_segment_exc:
             await sg._send_request("get", f"/{sg_db}._default._default.extra/_channel_history/{doc_id}")
-        assert four_segment_exc.value.code == 500
+        assert four_segment_exc.value.code == 400
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_compact_does_not_change_all_docs_or_changes_feed(self, cblpytest: CBLPyTest) -> None:

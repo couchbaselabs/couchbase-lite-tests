@@ -92,6 +92,8 @@ to the same default collection and behave identically.
 
 ## test_malformed_keyspace_returns_400
 
+Skipped before Sync Gateway 4.2.0, which returns 500 for these keyspaces (CBG-5748, CBG-5806).
+
 1. Configure a Sync Gateway database with a channel-membership sync function.
 2. Create a document assigned to channel `ABC`.
 3. Attempt to get the document's channel history using a keyspace with an empty segment (`db..collection`); check the request fails with 400.
