@@ -49,14 +49,16 @@ class _Violation:
 
 
 # With admin API authentication on, as it is on AWS, Sync Gateway answers a request for a database it does not serve
-# with 403.  Without it (rosmar) the answer would be 404, which this test does not allow.  An upsert can still get 404
-# "missing": the node serves the database, but another node has already deleted its config from the bucket.
+# with 403.  Without it (rosmar) the answer would be 404, which this test does not allow for reads.  An upsert can
+# still get 404 "missing": the node serves the database, but another node has already deleted its config from the
+# bucket.  A delete can get 404 the same way: the node served the database when the request arrived, but another node
+# deleted it and this node unloaded it before the delete ran.
 
 # Writers pick from these by weight.  Remove a row to turn that operation off.
 WRITE_OPERATIONS: list[_Operation] = [
     _Operation("upsert config", "post", f"/{DB_NAME}/_config", frozenset({201, 403, 404}), True, weight=4),
     _Operation("recreate database", "put", f"/{DB_NAME}/", frozenset({201, 412}), True, weight=2),
-    _Operation("delete database", "delete", f"/{DB_NAME}/", frozenset({200, 403}), False, weight=1),
+    _Operation("delete database", "delete", f"/{DB_NAME}/", frozenset({200, 403, 404}), False, weight=1),
 ]
 
 # Readers send each of these to their node in turn.  Remove a row to turn that operation off.
@@ -102,9 +104,12 @@ class _ConcurrencyRun:
         self.slowest[operation.name] = max(self.slowest.get(operation.name, 0.0), seconds)
         if status not in operation.allowed:
             if operation.method == "delete" and status == 500 and "bucket name cannot be empty" in detail:
-                # CBG-6190: a delete racing another delete of the same database finds no bucket for it, and Sync
-                # Gateway returns 500 instead of 403.  Remove this once the fix ships.
-                cbl_warning(f"Known bug CBG-6190: {operation.name} on {sg}: {status} {detail}")
+                # CBG-6190: a Sync Gateway without the fix returns this 500 instead of the 404 above.  The fix goes into
+                # 4.2.0, and whether it is backported to earlier versions is not decided yet, so log it until it is.
+                cbl_warning(
+                    f"Known bug CBG-6190 (fixed in 4.2.0, backport to this version not decided): "
+                    f"{operation.name} on {sg}: {status} {detail}"
+                )
             else:
                 self.violations.append(_Violation(operation.name, sg, status, seconds, detail))
 

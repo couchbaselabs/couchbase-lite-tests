@@ -12,8 +12,9 @@ that broke these rules, so it can be classified rather than stopping at the firs
 
 The test runs with admin API authentication on, as on AWS, so Sync Gateway answers a request for a database it does
 not serve with 403 rather than 404. An upsert config can still get 404 when the node serves the database but
-another node has already deleted its config from the bucket. `GET /posts/` returns 200 in every database state,
-including Starting and Stopping.
+another node has already deleted its config from the bucket. A delete can get 404 the same way: the node served
+the database when the request arrived, but another node deleted it and this node unloaded it before the delete ran.
+`GET /posts/` returns 200 in every database state, including Starting and Stopping.
 
 ## test_concurrent_db_config_operations
 
@@ -23,7 +24,7 @@ Writers pick these operations at random, by weight:
 |---|---|---|---|
 | upsert config | `POST /posts/_config` with the config the database started with | 4 | 201, 403, 404 |
 | recreate database | `PUT /posts/` with the config the database started with | 2 | 201, 412 |
-| delete database | `DELETE /posts/` | 1 | 200, 403 |
+| delete database | `DELETE /posts/` | 1 | 200, 403, 404 |
 
 Readers send these to every node in turn:
 
