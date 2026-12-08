@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Container, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import cached_property
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from urllib.parse import quote_plus, urlparse
@@ -36,13 +37,13 @@ from couchbase.management.options import CreatePrimaryQueryIndexOptions
 from couchbase.options import ClusterOptions, ClusterTimeoutOptions, MutateInOptions, ReplaceOptions
 from opentelemetry.trace import get_tracer
 
-from cbltest import bucketpool
+from cbltest import bucketpool, docker_client
 from cbltest.api import caddy
 from cbltest.api.error import CblTestError
 from cbltest.httpclient import AsyncHTTPClient
 from cbltest.logging import cbl_info, cbl_warning
 from cbltest.shell2http import DEFAULT_SHELL2HTTP_TIMEOUT, Shell2HttpClient
-from cbltest.utils import async_retry_assert, retry_assert
+from cbltest.utils import SHELL2HTTP_PORT, async_retry_assert, is_sidecar_reachable, retry_assert
 from cbltest.version import VERSION
 
 T = TypeVar("T")
@@ -382,6 +383,11 @@ class CouchbaseServer:
             if resp.content_type == "application/json":
                 return await resp.json()
             return await resp.text()
+
+    @cached_property
+    def has_shell2http_sidecar(self) -> bool:
+        """Whether this node's host runs the shell2http sidecar, probed once on first use."""
+        return is_sidecar_reachable(self.hostname, SHELL2HTTP_PORT)
 
     @property
     def hostname(self) -> str:
@@ -1614,41 +1620,81 @@ class CouchbaseServer:
 
     async def collect_logs(self, output_dir: Path) -> Path:
         """
-        Runs cbcollect_info inside this node's Couchbase Server container via shell2http,
-        then downloads the resulting archive through this node's Caddy.
+        Runs cbcollect_info inside this node's Couchbase Server container and copies the
+        resulting archive into output_dir. A node with a shell2http sidecar is collected through
+        it and Caddy; any other node through docker, as a container on this machine.
 
         :param output_dir: Local directory to download the archive into
         :return: Local path of the downloaded archive
-        :raises CblTestError: If the endpoint could not produce an archive
+        :raises CblTestError: If no archive could be produced, or the node has neither a sidecar nor a local container
         """
         with self.__tracer.start_as_current_span("collect couchbase server logs"):
             timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             safe_host = self.hostname.replace(".", "-").replace(":", "-")
             filename = f"cbcollect-{safe_host}-{timestamp}.zip"
 
-            response = await self._call_sidecar(
-                "post", "/collect-logs", data=json.dumps({"filename": filename}), timeout=_COLLECT_LOGS_TIMEOUT
-            )
-            # The endpoint exits 0 and reports failure through an "error" key in this body. A non-zero exit would make
-            # shell2http answer HTTP 500 with the script's stdout followed by "exec error: exit status N", and
-            # _call_sidecar raises CblRemoteBadResponseError for it before this JSON could be parsed. That happens only
-            # when with-timeout.sh stops the script at the time limit.
-            body = json.loads(response)
-            if error := body.get("error"):
-                raise CblTestError(
-                    f"cbcollect_info failed on {self}: {error} (rc={body.get('rc')}, stderr={body.get('stderr')})"
-                )
-            # Old archives left on the host fill its disk across runs, so a failed prune is a warning, not an error.
-            pruned = body["pruned"]
-            if failed := pruned["failed"]:
-                cbl_warning(f"Couchbase Server [{self.hostname}] could not delete old cbcollect archives: {failed}")
-            else:
-                cbl_info(f"Couchbase Server [{self.hostname}] deleted {pruned['removed']} old cbcollect archive(s)")
+            if self.has_shell2http_sidecar:
+                return await self._collect_logs_from_shell2http(filename, output_dir)
+            container = await docker_client.container_with_ip(self.hostname)
+            if container is None:
+                raise CblTestError(f"{self} has no shell2http sidecar and no local container to collect logs from")
+            return await self._collect_logs_from_container(container, filename, output_dir)
 
-            # --log-redaction-level makes the endpoint produce (and report back) a redacted
-            # archive under a different name than the one requested -- see collect-logs.sh.
-            archive_name = body["file"]
-            return await self.__caddy.download(archive_name, output_dir / archive_name)
+    async def _collect_logs_from_shell2http(self, filename: str, output_dir: Path) -> Path:
+        """
+        Runs cbcollect_info through this node's shell2http sidecar, then downloads the archive through its Caddy.
+
+        :param filename: The archive name to request; the sidecar reports back the redacted copy it made
+        :return: Local path of the downloaded archive
+        :raises CblTestError: If the endpoint could not produce an archive
+        """
+        response = await self._call_sidecar(
+            "post", "/collect-logs", data=json.dumps({"filename": filename}), timeout=_COLLECT_LOGS_TIMEOUT
+        )
+        # The endpoint exits 0 and reports failure through an "error" key in this body. A non-zero exit would make
+        # shell2http answer HTTP 500 with the script's stdout followed by "exec error: exit status N", and
+        # _call_sidecar raises CblRemoteBadResponseError for it before this JSON could be parsed. That happens only
+        # when with-timeout.sh stops the script at the time limit.
+        body = json.loads(response)
+        if error := body.get("error"):
+            raise CblTestError(
+                f"cbcollect_info failed on {self}: {error} (rc={body.get('rc')}, stderr={body.get('stderr')})"
+            )
+        # Old archives left on the host fill its disk across runs, so a failed prune is a warning, not an error.
+        pruned = body["pruned"]
+        if failed := pruned["failed"]:
+            cbl_warning(f"Couchbase Server [{self.hostname}] could not delete old cbcollect archives: {failed}")
+        else:
+            cbl_info(f"Couchbase Server [{self.hostname}] deleted {pruned['removed']} old cbcollect archive(s)")
+
+        # --log-redaction-level makes the endpoint produce (and report back) a redacted
+        # archive under a different name than the one requested -- see collect-logs.sh.
+        archive_name = body["file"]
+        return await self.__caddy.download(archive_name, output_dir / archive_name)
+
+    async def _collect_logs_from_container(self, container: str, filename: str, output_dir: Path) -> Path:
+        """
+        Runs cbcollect_info inside a local container and copies the archive into output_dir.
+
+        :param container: The name of the container this node runs in
+        :param filename: The archive name
+        :return: Local path of the archive
+        :raises CblTestError: If cbcollect_info fails or the archive cannot be copied out
+        """
+        cbl_info(f"Couchbase Server [{self.hostname}] collecting logs from local container {container}")
+        archive = f"/tmp/{filename}"
+        try:
+            # cbcollect_info has no time limit of its own. No --log-redaction-level, since a local cluster's logs need
+            # no redaction and the redacted copy doubles the collection time.
+            await docker_client.run_in(
+                container,
+                ["timeout", "--kill-after=1", str(_COLLECT_LOGS_TIMEOUT), "/opt/couchbase/bin/cbcollect_info", archive],
+            )
+            output_dir.mkdir(parents=True, exist_ok=True)
+            await docker_client.copy_from(container, archive, output_dir / filename)
+        finally:
+            await docker_client.run_in(container, ["rm", "-f", archive])
+        return output_dir / filename
 
     async def get_root_ca_certificate(self) -> bytes:
         """
