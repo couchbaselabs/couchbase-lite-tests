@@ -61,11 +61,7 @@ async def cbcollect_session(cblpytest: CBLPyTest, request: pytest.FixtureRequest
         try:
             await run_cbcollects(servers, Path.cwd())
         except* Exception as eg:
-            # A diagnostics-collection attempt must never fail the session teardown itself --
-            # e.g. a local --server cbs run has a real Couchbase Server but no AWS
-            # shell2http/Caddy sidecar for collect_logs to reach, and any other transient
-            # infra failure deserves the same treatment.  run_cbcollects already logged each
-            # node's own error; this is just the last-resort backstop.
+            # Collecting diagnostics must never fail the session teardown. run_cbcollects already logged each error.
             cbl_error(
                 f"cbcollect: giving up, no logs collected from any node: {eg.exceptions}",
                 include_stack=False,
