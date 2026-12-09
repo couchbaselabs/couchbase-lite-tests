@@ -58,9 +58,9 @@ interface ReplicatorInfo {
 export const APIVersion = 1;
 
 /** How many times to attempt each blob fetch before giving up. */
-const kFetchAttempts = 3;
-/** Per-attempt fetch timeout, generous enough for the largest (50 MB) blob. */
-const kFetchTimeoutMs = 60_000;
+const kFetchAttempts = 2;
+/** Per-attempt fetch timeout: both attempts and the 1s wait end before the client gives up after 120s. */
+const kFetchTimeoutMs = 55_000;
 
 export class TDKImpl implements tdk.TDK {
   private engine: CblReactNativeEngine;
