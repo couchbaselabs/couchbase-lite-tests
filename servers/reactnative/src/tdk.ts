@@ -57,8 +57,10 @@ interface ReplicatorInfo {
 
 export const APIVersion = 1;
 
-/** How long one request may keep retrying its blob fetches; the client waits 120s for a WebSocket reply. */
-const kFetchDeadlineMs = 100_000;
+/** How many times to attempt each blob fetch before giving up. */
+const kFetchAttempts = 3;
+/** Per-attempt fetch timeout, generous enough for the largest (50 MB) blob. */
+const kFetchTimeoutMs = 60_000;
 
 export class TDKImpl implements tdk.TDK {
   private engine: CblReactNativeEngine;
@@ -312,7 +314,6 @@ export class TDKImpl implements tdk.TDK {
     rq: tdk.UpdateDatabaseRequest,
   ): Promise<void> {
     const uniqueName = this.getDatabase(rq.database);
-    const deadline = Date.now() + kFetchDeadlineMs;
 
     for (const update of rq.updates) {
       const {scope, collection} = this.parseCollectionName(
@@ -387,7 +388,6 @@ export class TDKImpl implements tdk.TDK {
             )) {
               const blobMeta = await this.downloadBlobMetadata(
                 update.updatedBlobs[pathStr],
-                deadline,
               );
               explicitBlobs[pathStr] = blobMeta;
             }
@@ -1007,9 +1007,7 @@ export class TDKImpl implements tdk.TDK {
     // blob's content-type and byte length rather than merely asserting "a blob exists
     // here". iOS/Android compare blob properties/content; presence-only comparison let
     // wrong or missing blob content pass verification as a false positive.
-    const deadline = Date.now() + kFetchDeadlineMs;
-    const verifyBlobLoader = (url: string) =>
-      this.downloadBlobMetadata(url, deadline);
+    const verifyBlobLoader = (url: string) => this.downloadBlobMetadata(url);
     return await snap.verify(rq.changes, verifyBlobLoader);
   }
 
@@ -1302,7 +1300,6 @@ export class TDKImpl implements tdk.TDK {
 
   private async downloadBlobMetadata(
     blobURL: string,
-    deadline: number,
   ): Promise<JSONValue> {
     if (blobURL.endsWith('.zip')) {
       throw new HTTPError(501, 'Unzipping blobs is not supported');
@@ -1317,7 +1314,7 @@ export class TDKImpl implements tdk.TDK {
       } else {
         absURL = tdk.kBlobBaseURL + blobURL;
       }
-      const data = await this.fetchWithRetry(absURL, deadline, async response => {
+      const data = await this.fetchWithRetry(absURL, async response => {
         if (response.status !== 200) {
           const status = response.status === 404 ? 400 : 502;
           throw new HTTPError(
@@ -1343,20 +1340,16 @@ export class TDKImpl implements tdk.TDK {
     }
   }
 
-  /** Retries network errors and 408, 429 and 5xx until `deadline`; an HTTPError from `consume` is final. */
+  /** Retries network errors and 408, 429 and 5xx up to kFetchAttempts times; an HTTPError from `consume` is final. */
   private async fetchWithRetry<T>(
     url: string,
-    deadline: number,
     consume: (response: Response) => Promise<T>,
   ): Promise<T> {
-    let backoff = 1_000;
+    let wait = 1_000;
     for (let attempt = 1; ; attempt++) {
       let lastError: unknown;
       const controller = new AbortController();
-      const timer = setTimeout(
-        () => controller.abort(),
-        Math.max(1, Math.min(60_000, deadline - Date.now())),
-      );
+      const timer = setTimeout(() => controller.abort(), kFetchTimeoutMs);
       try {
         const response = await fetch(url, { signal: controller.signal });
         const status = response.status;
@@ -1374,13 +1367,12 @@ export class TDKImpl implements tdk.TDK {
         clearTimeout(timer);
       }
 
-      const wait = backoff * (0.8 + Math.random() * 0.4);
-      if (Date.now() + wait > deadline) {
+      if (attempt >= kFetchAttempts) {
         throw new HTTPError(502, `Unable to fetch <${url}> : ${String(lastError)} (attempt ${attempt})`);
       }
-      this.log(`Fetch of ${url} failed (attempt ${attempt}): ${String(lastError)}; retrying in ${Math.round(wait)}ms`);
+      this.log(`Fetch of ${url} failed (attempt ${attempt} of ${kFetchAttempts}): ${String(lastError)}; retrying in ${wait}ms`);
       await new Promise(resolve => setTimeout(resolve, wait));
-      backoff = Math.min(backoff * 2, 30_000);
+      wait *= 2;
     }
   }
 

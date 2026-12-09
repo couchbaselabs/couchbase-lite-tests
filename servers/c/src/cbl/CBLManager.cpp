@@ -17,7 +17,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <thread>
 #include <utility>
 
@@ -37,27 +36,22 @@ namespace fs = std::filesystem;
 namespace ts::cbl {
     namespace {
         void downloadWithRetry(const string &url, const string &destinationPath) {
-            constexpr auto kMaxBackoff = 30s;
-            constexpr auto kDeadline = 150s;
+            constexpr int kAttempts = 3;
 
-            auto deadline = chrono::steady_clock::now() + kDeadline;
-            auto backoff = chrono::milliseconds{1s};
-            mt19937 rng{random_device{}()};
-            uniform_real_distribution<double> jitter{0.8, 1.2};
+            auto wait = chrono::milliseconds{1s};
             for (int attempt = 1;; attempt++) {
                 try {
                     FileDownloader::download(url, destinationPath);
                     return;
                 } catch (const DownloadError &e) {
-                    auto wait = chrono::duration_cast<chrono::milliseconds>(backoff * jitter(rng));
-                    if (!e.retryable() || chrono::steady_clock::now() + wait > deadline) {
+                    if (!e.retryable() || attempt >= kAttempts) {
                         throw DownloadError(string(e.what()) + " (attempt " + to_string(attempt) + ")", e.retryable(),
                                             e.status());
                     }
-                    Log::log(LogLevel::warning, "%s (attempt %d), retrying in %lldms",
-                             e.what(), attempt, (long long)wait.count());
+                    Log::log(LogLevel::warning, "%s (attempt %d of %d), retrying in %lldms",
+                             e.what(), attempt, kAttempts, (long long)wait.count());
                     this_thread::sleep_for(wait);
-                    backoff = min<chrono::milliseconds>(backoff * 2, kMaxBackoff);
+                    wait *= 2;
                 }
             }
         }

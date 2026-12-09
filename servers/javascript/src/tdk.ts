@@ -49,13 +49,12 @@ function isRetryableStatus(status: number): boolean {
     return status >= 500 || status === 408 || status === 429;
 }
 
-/** How long one request may keep retrying its dataset/blob fetches; the client waits 120s for a WebSocket reply. */
-const kFetchDeadlineMs = 100_000;
+/** How many times to attempt each dataset/blob fetch before giving up. */
+const kFetchAttempts = 3;
 /** Per-attempt fetch timeout, generous enough for the largest (50 MB) blob. */
 const kFetchTimeoutMs = 60_000;
-/** First delay between fetch attempts; doubles after each attempt, up to kFetchMaxBackoffMs. */
+/** First delay between fetch attempts; doubles after each attempt. */
 const kFetchRetryDelayMs = 1_000;
-const kFetchMaxBackoffMs = 30_000;
 
 export const APIVersion = 1;
 
@@ -110,11 +109,10 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
     //////// RESET
     async [tdk.ResetCommand](rq: tdk.ResetRequest): Promise<void> {
         await this.#closeDatabases();
-        const deadline = Date.now() + kFetchDeadlineMs;
         if (rq.databases) {
             for (const name of Object.getOwnPropertyNames(rq.databases)) {
                 const what = rq.databases[name];
-                if ("dataset" in what) await this.#loadDataset(name, what.dataset, deadline);
+                if ("dataset" in what) await this.#loadDataset(name, what.dataset);
                 else await this.#createDatabase(name, what.collections);
             }
         }
@@ -157,7 +155,6 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
     async [tdk.UpdateDatabaseCommand](rq: tdk.UpdateDatabaseRequest): Promise<void> {
         const db = this.#getDatabase(rq.database);
         const dbUpdates = new Map<cbl.Collection, CollectionUpdates>();
-        const deadline = Date.now() + kFetchDeadlineMs;
 
         // Wrapping this loop in a transaction won't work, because the async call to downloadBlob
         // is illegal: the only async calls you can make in a transaction are calls to that DB.
@@ -192,7 +189,7 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
                     }
                     if (update.updatedBlobs) {
                         for (const pathStr of Object.getOwnPropertyNames(update.updatedBlobs)) {
-                            const blob = await this.#downloadBlob(update.updatedBlobs[pathStr], deadline);
+                            const blob = await this.#downloadBlob(update.updatedBlobs[pathStr]);
                             updatePath(pathStr, blob);
                         }
                     }
@@ -355,8 +352,7 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
         const snap = this.#snapshots.get(rq.snapshot);
         if (snap === undefined) throw new HTTPError(400, `No such snapshot ${rq.snapshot}`);
         if (snap.db !== db) throw new HTTPError(400, `Snapshot is of a different database, ${db.name}`);
-        const deadline = Date.now() + kFetchDeadlineMs;
-        return await snap.verify(rq.changes, async (url) => this.#downloadBlob(url, deadline));
+        return await snap.verify(rq.changes, this.#downloadBlob.bind(this));
     }
 
     //-------- Internals:
@@ -384,11 +380,11 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
         return db;
     }
 
-    async #loadDataset(dbName: string, datasetName: string, deadline: number) {
+    async #loadDataset(dbName: string, datasetName: string) {
         const url = tdk.kDatasetBaseURL + datasetName + "/";
 
         const fetchRelative = async (suffix: string): Promise<string> =>
-            this.#fetchWithRetry(url + suffix, deadline, async (response) => {
+            this.#fetchWithRetry(url + suffix, async (response) => {
                 if (response.status !== 200)
                     throw new HTTPError(502, `Unable to load dataset <${url + suffix}>: ${statusLine(response)}`);
                 return await response.text();
@@ -416,7 +412,7 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
                     delete body["_id"];
 
                     // Search for blobs and download the data:
-                    totalBlobs += await this.#installBlobs(body, url, deadline);
+                    totalBlobs += await this.#installBlobs(body, url);
 
                     docs.push(collection.createDocument(id, body));
                 }
@@ -428,7 +424,7 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
         this.#logger.info`Finished creating database ${dbName} with ${totalDocs} docs and ${totalBlobs} blobs.`;
     }
 
-    async #installBlobs(doc: cbl.JSONObject, datasetURL: string, deadline: number): Promise<number> {
+    async #installBlobs(doc: cbl.JSONObject, datasetURL: string): Promise<number> {
         let totalBlobs = 0;
         const _installBlobs = async (obj: cbl.CBLValue): Promise<cbl.NewBlob | undefined> => {
             if (Array.isArray(obj)) {
@@ -442,7 +438,7 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
                 obj = obj as cbl.CBLDictionary;
                 if (obj["@type"] === "blob" && typeof obj.digest === "string") {
                     ++totalBlobs;
-                    return await this.#downloadDataSetBlob(obj as unknown as cbl.Bloblike, datasetURL, deadline);
+                    return await this.#downloadDataSetBlob(obj as unknown as cbl.Bloblike, datasetURL);
                 }
                 for (const key of Object.getOwnPropertyNames(obj)) {
                     const blob = await _installBlobs(obj[key]); // recurse
@@ -455,18 +451,18 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
         return totalBlobs;
     }
 
-    async #downloadDataSetBlob(blobMeta: cbl.Bloblike, datasetURL: string, deadline: number): Promise<cbl.NewBlob> {
+    async #downloadDataSetBlob(blobMeta: cbl.Bloblike, datasetURL: string): Promise<cbl.NewBlob> {
         check(blobMeta.digest.startsWith("sha1-"), "Unexpected prefix in blob digest");
         const digest = blobMeta.digest.substring(5).replaceAll("/", "_");
         const blobURL = `${datasetURL}Attachments/${digest}.blob`;
         this.#logger.info`  - downloading blob ${blobMeta.digest}`;
-        const contents = await this.#downloadBlobContents(blobURL, deadline);
+        const contents = await this.#downloadBlobContents(blobURL);
         return new cbl.NewBlob(contents, blobMeta.content_type);
     }
 
-    async #downloadBlob(blobURL: string, deadline: number): Promise<cbl.NewBlob> {
+    async #downloadBlob(blobURL: string): Promise<cbl.NewBlob> {
         if (blobURL.endsWith(".zip")) throw new HTTPError(501, "Unzipping blobs is not supported");
-        const contents = await this.#downloadBlobContents(blobURL, deadline);
+        const contents = await this.#downloadBlobContents(blobURL);
         const type = blobURL.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
         return new cbl.NewBlob(contents, type);
     }
@@ -481,17 +477,12 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
      *  HTTPError from `consume`, which is passed straight through: retrying a
      *  deterministic answer only wastes time.
      */
-    async #fetchWithRetry<T>(
-        url: string | URL,
-        deadline: number,
-        consume: (response: Response) => Promise<T>,
-    ): Promise<T> {
-        let backoff = kFetchRetryDelayMs;
+    async #fetchWithRetry<T>(url: string | URL, consume: (response: Response) => Promise<T>): Promise<T> {
+        let wait = kFetchRetryDelayMs;
         for (let attempt = 1; ; attempt++) {
             let lastError: unknown;
             try {
-                const timeout = Math.max(1, Math.min(kFetchTimeoutMs, deadline - Date.now()));
-                const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+                const response = await fetch(url, { signal: AbortSignal.timeout(kFetchTimeoutMs) });
                 if (!isRetryableStatus(response.status)) return await consume(response);
                 const body = (await response.text().catch(() => "")).slice(0, 200);
                 lastError = `${statusLine(response)}${body ? ` (response body: ${body})` : ""}`;
@@ -501,24 +492,23 @@ export class TDKImpl implements tdk.TDK, AsyncDisposable {
                 lastError = error;
             }
 
-            const wait = backoff * (0.8 + Math.random() * 0.4);
-            if (Date.now() + wait > deadline) {
+            if (attempt >= kFetchAttempts) {
                 throw new HTTPError(
                     502,
                     `Unable to fetch <${String(url)}> : ${String(lastError)} (attempt ${attempt})`,
                 );
             }
             this.#logger
-                .warn`Fetch of ${String(url)} failed (attempt ${attempt}): ${String(lastError)}; retrying in ${Math.round(wait)}ms`;
+                .warn`Fetch of ${String(url)} failed (attempt ${attempt} of ${kFetchAttempts}): ${String(lastError)}; retrying in ${wait}ms`;
             await new Promise((resolve) => setTimeout(resolve, wait));
-            backoff = Math.min(backoff * 2, kFetchMaxBackoffMs);
+            wait *= 2;
         }
     }
 
-    async #downloadBlobContents(blobURL: string, deadline: number): Promise<Uint8Array> {
+    async #downloadBlobContents(blobURL: string): Promise<Uint8Array> {
         // kBlobBaseURL may be relative (local fixtures), which new URL() rejects as a base.
         const absURL = new URL(blobURL, new URL(tdk.kBlobBaseURL, location.href));
-        return this.#fetchWithRetry(absURL, deadline, async (response) => {
+        return this.#fetchWithRetry(absURL, async (response) => {
             if (response.status !== 200) {
                 let status = 502;
                 if (response.status === 404) {

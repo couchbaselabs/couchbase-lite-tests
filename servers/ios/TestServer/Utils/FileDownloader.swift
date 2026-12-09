@@ -29,26 +29,23 @@ struct FileDownloader {
         }
     }
 
-    private static let maxBackoff: TimeInterval = 30
-    private static let deadline: TimeInterval = 150
+    private static let attempts = 3
 
     static func download(url: URL, to path: String) throws {
-        let start = Date()
-        var backoff: TimeInterval = 1
+        var wait: TimeInterval = 1
         for attempt in 1... {
             do {
                 try downloadOnce(url: url, to: path)
                 return
             } catch let error as DownloadError where error.isRetryable {
-                let wait = backoff * Double.random(in: 0.8...1.2)
-                if Date().timeIntervalSince(start) + wait > deadline {
+                if attempt >= attempts {
                     throw DownloadError.failed("\(error.localizedDescription) (attempt \(attempt))", retryable: true)
                 }
 
                 Log.log(level: .warning,
-                        message: "\(error.localizedDescription) (attempt \(attempt)), retrying in \(Int(wait * 1000))ms")
+                        message: "\(error.localizedDescription) (attempt \(attempt) of \(attempts)), retrying in \(Int(wait * 1000))ms")
                 Thread.sleep(forTimeInterval: wait)
-                backoff = min(backoff * 2, maxBackoff)
+                wait *= 2
             } catch DownloadError.notFound(let url, _) {
                 throw DownloadError.notFound(url, attempt: attempt)
             } catch let error as DownloadError {

@@ -57,8 +57,7 @@ public final class NetUtils {
 
     private static final String TAG = "NET_UTIL";
 
-    private static final long MAX_BACKOFF_MS = 30_000;
-    private static final long DOWNLOAD_DEADLINE_MS = 150_000;
+    private static final int DOWNLOAD_ATTEMPTS = 3;
 
     private static final String GITHUB_BASE_URL  = "https://media.githubusercontent.com/media/";
     private static final String ASSET_BASE_URL
@@ -91,8 +90,7 @@ public final class NetUtils {
     public static void fetchFile(@NonNull String path, @NonNull File destFile) throws IOException {
         final URL url = new URL((path.startsWith("http") ? path : ASSET_BASE_URL + path));
 
-        final long start = System.currentTimeMillis();
-        long backoff = 1000;
+        long wait = 1000;
         for (int attempt = 1; ; attempt++) {
             try {
                 fetchOnce(url, destFile);
@@ -104,18 +102,17 @@ public final class NetUtils {
             catch (IOException e) {
                 final boolean retryable = !(e instanceof DownloadException) || ((DownloadException) e).retryable;
                 final String msg = (e instanceof DownloadException) ? e.getMessage() : failureMessage(url, e.toString());
-                final long wait = (long) (backoff * (0.8 + Math.random() * 0.4));
-                if (!retryable || (System.currentTimeMillis() - start + wait > DOWNLOAD_DEADLINE_MS)) {
+                if (!retryable || (attempt >= DOWNLOAD_ATTEMPTS)) {
                     throw new IOException(msg + " (attempt " + attempt + ")", e);
                 }
 
-                Log.p(TAG, msg + " (attempt " + attempt + "), retrying in " + wait + "ms");
+                Log.p(TAG, msg + " (attempt " + attempt + " of " + DOWNLOAD_ATTEMPTS + "), retrying in " + wait + "ms");
                 try { Thread.sleep(wait); }
                 catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     throw new IOException(msg + " (interrupted while waiting to retry)", ie);
                 }
-                backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+                wait *= 2;
             }
         }
     }

@@ -1,7 +1,6 @@
 ﻿using Couchbase.Lite;
 using Nito.AsyncEx;
 using System.IO.Compression;
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,12 +19,11 @@ namespace TestServer
         // Putting the object in the set is how to keep it from being GC
         private readonly HashSet<object> _keepAlives = [];
         private readonly AsyncReaderWriterLock _lock = new();
-        private static readonly TimeSpan MaxDownloadBackoff = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan DownloadDeadline = TimeSpan.FromSeconds(150);
+        private const int DownloadAttempts = 3;
         private static readonly TimeSpan DownloadAttemptTimeout = TimeSpan.FromSeconds(60);
 
-        // No retry starts after DownloadDeadline, so the last attempt can still run for one attempt timeout
-        public static readonly TimeSpan MaxDownloadTime = DownloadDeadline + DownloadAttemptTimeout;
+        // Every attempt timing out, plus the backoff between them (1s and 2s)
+        public static readonly TimeSpan MaxDownloadTime = DownloadAttemptTimeout * DownloadAttempts + TimeSpan.FromSeconds(4);
 
         // Each attempt gets its own token instead, because Timeout stops applying once the headers arrive
         private readonly HttpClient _httpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
@@ -203,8 +201,7 @@ namespace TestServer
             }
 
             var partPath = downloadedPath + ".part";
-            var elapsed = Stopwatch.StartNew();
-            var backoff = TimeSpan.FromSeconds(1);
+            var wait = TimeSpan.FromSeconds(1);
             for (var attempt = 1; ; attempt++) {
                 string error;
                 bool retryable;
@@ -236,15 +233,14 @@ namespace TestServer
                 }
 
                 var message = $"Failed to download file from URL '{datasetUrl}' : {error}";
-                var wait = backoff * (0.8 + Random.Shared.NextDouble() * 0.4);
-                if (!retryable || elapsed.Elapsed + wait > DownloadDeadline) {
+                if (!retryable || attempt >= DownloadAttempts) {
                     throw new ApplicationException($"{message} (attempt {attempt})");
                 }
 
-                Serilog.Log.Logger.Warning("{message} (attempt {attempt}), retrying in {wait}ms", message, attempt,
-                    (int)wait.TotalMilliseconds);
+                Serilog.Log.Logger.Warning("{message} (attempt {attempt} of {attempts}), retrying in {wait}ms", message,
+                    attempt, DownloadAttempts, (int)wait.TotalMilliseconds);
                 await Task.Delay(wait).ConfigureAwait(false);
-                backoff = TimeSpan.FromTicks(Math.Min((backoff * 2).Ticks, MaxDownloadBackoff.Ticks));
+                wait *= 2;
             }
         }
     }
