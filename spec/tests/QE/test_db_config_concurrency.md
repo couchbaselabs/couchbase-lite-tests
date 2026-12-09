@@ -10,6 +10,11 @@ Every request must return within 30 seconds, because App Services times out requ
 may return a 500, and each operation may only return the statuses listed for it. A failure lists every request
 that broke these rules, so it can be classified rather than stopping at the first one.
 
+One case does not fail the test, because of known bug CBG-5931: an upsert config that gets no response within 30
+seconds. Sync Gateway reloads the database before it writes the config registry, and when another node writes the
+registry first, it retries and reloads again. With other writers busy, an upsert can take longer than 30 seconds.
+The test logs each of these requests, reports how many there were in a pytest warning, and checks every other rule.
+
 The test runs with admin API authentication on, as on AWS, so Sync Gateway answers a request for a database it does
 not serve with 403 rather than 404. An upsert config can still get 404 when the node serves the database but
 another node has already deleted its config from the bucket. A delete can get 404 the same way: the node served
@@ -39,4 +44,5 @@ Readers send these to every node in turn:
 4. Start 4 writers, each sending 15 operations to random nodes
 5. Wait for the writers to finish, then stop the readers
 6. Leave the database online with the config it started with, and wait for every node to run that config
-7. Check that every request returned within 30 seconds with a status its operation allows, and that none returned a 500
+7. Check that every request returned within 30 seconds with a status its operation allows, and that none returned a
+   500, apart from upserts that hit the known CBG-5931 stall

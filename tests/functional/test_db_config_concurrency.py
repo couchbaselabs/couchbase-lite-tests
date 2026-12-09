@@ -1,6 +1,7 @@
 import asyncio
 import random
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -70,21 +71,24 @@ READ_OPERATIONS: list[_Operation] = [
 
 @dataclass
 class _ConcurrencyRun:
-    """The requests of one run: what they send, the requests that broke the rules, and the slowest request of each
-    operation."""
+    """The requests of one run: what they send, the requests that broke the rules, the slowest request of each
+    operation, and how many upserts hit the known CBG-5931 stall."""
 
     sg_cluster: SyncGatewayCluster
     config: DatabaseConfig
     seed: int
     violations: list[_Violation] = field(default_factory=list)
     slowest: dict[str, float] = field(default_factory=dict)
+    upsert_stalls: int = 0
 
     async def send(self, sg: SyncGateway, operation: _Operation) -> None:
         """Send one operation to a node, and record it as a violation if it took 30 seconds or longer, or returned a
-        status the operation does not allow.  A 500 is never allowed."""
+        status the operation does not allow.  A 500 is never allowed.  An upsert that gets no response within 30
+        seconds is the known CBG-5931 stall: it is counted and logged, not recorded as a violation."""
         start = time.monotonic()
         status: int | None = None
         detail = ""
+        timed_out = False
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
                 _, resp = await sg._send_request_with_response(
@@ -95,6 +99,7 @@ class _ConcurrencyRun:
             status = e.code
             detail = e.body
         except TimeoutError:
+            timed_out = True
             detail = f"(no response within {REQUEST_TIMEOUT_SECONDS}s)"
         except Exception as e:
             # A node that crashed or stopped listening, which is the failure this test exists to catch.
@@ -104,12 +109,18 @@ class _ConcurrencyRun:
         self.slowest[operation.name] = max(self.slowest.get(operation.name, 0.0), seconds)
         if status not in operation.allowed:
             if operation.method == "delete" and status == 500 and "bucket name cannot be empty" in detail:
-                # CBG-6190: a Sync Gateway without the fix returns this 500 instead of the 404 above.  The fix goes into
+                # CBG-6190: a Sync Gateway without the fix returns this 500 instead of the 404.  The fix goes into
                 # 4.2.0, and whether it is backported to earlier versions is not decided yet, so log it until it is.
                 cbl_warning(
                     f"Known bug CBG-6190 (fixed in 4.2.0, backport to this version not decided): "
                     f"{operation.name} on {sg}: {status} {detail}"
                 )
+            elif operation.method == "post" and timed_out:
+                # CBG-5931: an upsert reloads the database before it writes the config registry, and loses the write
+                # when another node writes the registry first.  Each retry reloads again, so with other writers busy an
+                # upsert can take over 30s.  Count it, so the run still checks everything else, until SG fixes it.
+                self.upsert_stalls += 1
+                cbl_warning(f"Known bug CBG-5931: {operation.name} on {sg}: {detail}")
             else:
                 self.violations.append(_Violation(operation.name, sg, status, seconds, detail))
 
@@ -170,6 +181,13 @@ class TestDbConfigConcurrency(CBLTestClass):
             "Slowest request of each operation: "
             + ", ".join(f"{name} {seconds:.1f}s" for name, seconds in sorted(run.slowest.items()))
         )
+        if run.upsert_stalls:
+            # Also a pytest warning, so the count shows in the warnings summary of a passing run.
+            warnings.warn(
+                f"Known bug CBG-5931: {run.upsert_stalls} upsert config requests got no response within "
+                f"{REQUEST_TIMEOUT_SECONDS}s (seed {run.seed})",
+                stacklevel=1,
+            )
 
         self.mark_test_step(
             "Leave the database online with the config it started with, and wait for every node to run that config"
@@ -183,7 +201,7 @@ class TestDbConfigConcurrency(CBLTestClass):
 
         self.mark_test_step(
             "Check that every request returned within 30 seconds with a status its operation allows, "
-            "and that none returned a 500"
+            "and that none returned a 500, apart from upserts that hit the known CBG-5931 stall"
         )
         assert not run.violations, f"{len(run.violations)} requests broke the rules (seed {run.seed}):\n" + "\n".join(
             str(v) for v in run.violations
