@@ -1693,7 +1693,10 @@ class CouchbaseServer:
             output_dir.mkdir(parents=True, exist_ok=True)
             await docker_client.copy_from(container, archive, output_dir / filename)
         finally:
-            await docker_client.run_in(container, ["rm", "-f", archive])
+            try:
+                await docker_client.run_in(container, ["rm", "-f", archive])
+            except CblTestError as e:
+                cbl_warning(f"Couchbase Server [{self.hostname}] could not delete {archive} from {container}: {e}")
         return output_dir / filename
 
     async def get_root_ca_certificate(self) -> bytes:

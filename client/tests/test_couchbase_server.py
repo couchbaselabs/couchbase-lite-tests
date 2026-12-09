@@ -133,7 +133,9 @@ async def test_collect_logs_logs_the_prune_result(
     )
 
 
-def stub_container(monkeypatch: pytest.MonkeyPatch, fail_copy: bool = False, exists: bool = True) -> list[list[str]]:
+def stub_container(
+    monkeypatch: pytest.MonkeyPatch, fail_copy: bool = False, exists: bool = True, fail_rm: bool = False
+) -> list[list[str]]:
     """Give the node no sidecar but a local container, and record what is run in it and copied out of it."""
     calls: list[list[str]] = []
     container = "cbs-node"
@@ -145,6 +147,8 @@ def stub_container(monkeypatch: pytest.MonkeyPatch, fail_copy: bool = False, exi
     async def run_in(target: object, command: list[str]) -> None:
         assert target is container
         calls.append(command)
+        if fail_rm and command[0] == "rm":
+            raise CblTestError("container is not running")
 
     async def copy_from(target: object, source: str, destination: Path) -> None:
         assert target is container
@@ -202,6 +206,29 @@ async def test_collect_logs_removes_the_container_archive_on_failure(
         await server.close()
 
     assert calls[-1][:2] == ["rm", "-f"]
+
+
+@pytest.mark.parametrize("fail_copy", [False, True])
+@pytest.mark.asyncio
+async def test_collect_logs_warns_when_the_container_archive_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fail_copy: bool
+) -> None:
+    server = make_server()
+    calls = stub_container(monkeypatch, fail_copy=fail_copy, fail_rm=True)
+
+    with caplog.at_level(logging.WARNING, logger="CBL"):
+        try:
+            if fail_copy:
+                with pytest.raises(CblTestError, match="copy failed"):
+                    await server.collect_logs(tmp_path)
+            else:
+                archive = await server.collect_logs(tmp_path)
+                assert ["copy", f"/tmp/{archive.name}", str(archive)] in calls
+        finally:
+            await server.close()
+
+    assert calls[-1][:2] == ["rm", "-f"]
+    assert any("could not delete" in r.message and r.levelno == logging.WARNING for r in caplog.records)
 
 
 @pytest.mark.asyncio
