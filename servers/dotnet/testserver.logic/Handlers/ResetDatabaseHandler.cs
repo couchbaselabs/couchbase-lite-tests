@@ -90,7 +90,7 @@ internal static partial class HandlerList
             => session.ObjectManager.LoadDatabase(datasetEntry.Key, datasetEntry.Value)));
 
         try {
-            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await Task.WhenAll(tasks).WaitAsync(ObjectManager.MaxDownloadTime + TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         } catch(TimeoutException) {
             throw new ApplicationException("Timed out waiting for datasets to load");
         }

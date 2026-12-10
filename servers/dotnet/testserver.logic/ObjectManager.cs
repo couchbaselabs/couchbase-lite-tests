@@ -19,7 +19,14 @@ namespace TestServer
         // Putting the object in the set is how to keep it from being GC
         private readonly HashSet<object> _keepAlives = [];
         private readonly AsyncReaderWriterLock _lock = new();
-        private readonly HttpClient _httpClient = new();
+        private const int DownloadAttempts = 3;
+        private static readonly TimeSpan DownloadAttemptTimeout = TimeSpan.FromSeconds(60);
+
+        // Every attempt timing out, plus the backoff between them (1s and 2s)
+        public static readonly TimeSpan MaxDownloadTime = DownloadAttemptTimeout * DownloadAttempts + TimeSpan.FromSeconds(4);
+
+        // Each attempt gets its own token instead, because Timeout stops applying once the headers arrive
+        private readonly HttpClient _httpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
 
         private readonly string _filesDirectory;
 
@@ -193,25 +200,48 @@ namespace TestServer
                 Directory.CreateDirectory(directory);
             }
 
-            Stream retVal;
-            try {
-                retVal = await _httpClient.GetStreamAsync(datasetUrl).ConfigureAwait(false);
-            } catch (HttpRequestException ex) {
-                if(ex.StatusCode == HttpStatusCode.NotFound) {
-                    return null;
+            var partPath = downloadedPath + ".part";
+            var wait = TimeSpan.FromSeconds(1);
+            for (var attempt = 1; ; attempt++) {
+                string error;
+                bool retryable;
+                try {
+                    using var cts = new CancellationTokenSource(DownloadAttemptTimeout);
+                    using var response = await _httpClient.GetAsync(datasetUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token)
+                        .ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.NotFound) {
+                        return null;
+                    }
+
+                    if (response.IsSuccessStatusCode) {
+                        using var wl = await _lock.WriterLockAsync();
+                        await using (var fout = File.Create(partPath)) {
+                            await response.Content.CopyToAsync(fout, cts.Token).ConfigureAwait(false);
+                        }
+
+                        File.Move(partPath, downloadedPath, true);
+                        return File.OpenRead(downloadedPath);
+                    }
+
+                    var status = (int)response.StatusCode;
+                    var body = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                    error = body.Length == 0 ? $"{status}" : $"{status} (response body: {body[..Math.Min(body.Length, 200)]})";
+                    retryable = status is 408 or 429 or >= 500;
+                } catch (Exception ex) when (ex is HttpRequestException or HttpIOException or OperationCanceledException) {
+                    error = ex.Message;
+                    retryable = true;
                 }
 
-                throw;
-            } catch (Exception ex) {
-                throw new ApplicationException($"Unable to download item '{localFile}'", ex);
-            }
+                var message = $"Failed to download file from URL '{datasetUrl}' : {error}";
+                if (!retryable || attempt >= DownloadAttempts) {
+                    throw new ApplicationException($"{message} (attempt {attempt})");
+                }
 
-            using var wl = await _lock.WriterLockAsync();
-            await using (var fout = File.Create(downloadedPath)) {
-                await retVal.CopyToAsync(fout).ConfigureAwait(false);
+                Serilog.Log.Logger.Warning("{message} (attempt {attempt} of {attempts}), retrying in {wait}ms", message,
+                    attempt, DownloadAttempts, (int)wait.TotalMilliseconds);
+                await Task.Delay(wait).ConfigureAwait(false);
+                wait *= 2;
             }
-
-            return File.OpenRead(downloadedPath);
         }
     }
 }

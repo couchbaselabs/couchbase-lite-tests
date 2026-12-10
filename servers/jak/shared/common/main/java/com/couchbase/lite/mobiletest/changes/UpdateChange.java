@@ -127,7 +127,7 @@ public final class UpdateChange extends Change {
             Log.p(TAG, "Fetching blob: " + blobUri + " to " + blobFile);
             try { NetUtils.fetchFile(blobUri, blobFile); }
             catch (FileNotFoundException e) { throw new ClientError("Request for nonexistent blob '" + blobFileName + "'"); }
-            catch (IOException e) { throw new ServerError("Failed fetching blob: " + blobUri, e); }
+            catch (IOException e) { throw new ServerError(String.valueOf(e.getMessage()), e); }
 
             if (blobFileName.endsWith(FileUtils.ZIP_EXTENSION)) {
                 final File zipFile = blobFile;
