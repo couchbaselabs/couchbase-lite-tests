@@ -40,6 +40,17 @@
             "enable_client_sync": true
         }
     },
+    "cors": {
+        "origin": [
+            "http://localhost:5173"
+        ],
+        "headers": [
+            "Authorization",
+            "Content-Type",
+            "If-Match"
+        ],
+        "max_age": 600
+    },
     "logging": {
         "console": true,
         "file": {
