@@ -12,8 +12,11 @@ from cbltest.api.error import CblSyncGatewayBadResponseError
 from cbltest.api.syncgateway import DatabaseConfig, SyncGateway
 from cbltest.api.syncgatewaycluster import SyncGatewayCluster
 from cbltest.logging import cbl_info, cbl_warning
+from packaging.version import Version
 
 DB_NAME = "posts"
+# CBG-6190 is fixed from this Sync Gateway version.  On an older one its delete 500 is logged instead of failing.
+CBG_6190_FIXED_IN = Version("4.2.0")
 
 # App Services times out requests after 30 seconds, so a request that takes longer counts as a hang.
 REQUEST_TIMEOUT_SECONDS = 30
@@ -77,14 +80,16 @@ class _ConcurrencyRun:
     sg_cluster: SyncGatewayCluster
     config: DatabaseConfig
     seed: int
+    # Whether the Sync Gateway has the CBG-6190 fix, so that delete 500 it fixes is a violation.
+    cbg_6190_fixed: bool
     violations: list[_Violation] = field(default_factory=list)
     slowest: dict[str, float] = field(default_factory=dict)
     upsert_stalls: int = 0
 
     async def send(self, sg: SyncGateway, operation: _Operation) -> None:
-        """Send one operation to a node, and record it as a violation if it took 30 seconds or longer, or returned a
-        status the operation does not allow.  A 500 is never allowed.  An upsert that gets no response within 30
-        seconds is the known CBG-5931 stall: it is counted and logged, not recorded as a violation."""
+        """Send one operation to a node, and record it as a violation if it got no response within 30 seconds, or
+        returned a status the operation does not allow.  A 500 is never allowed.  An upsert that gets no response
+        within 30 seconds is the known CBG-5931 stall: it is counted and logged, not recorded as a violation."""
         start = time.monotonic()
         status: int | None = None
         detail = ""
@@ -108,13 +113,16 @@ class _ConcurrencyRun:
         seconds = time.monotonic() - start
         self.slowest[operation.name] = max(self.slowest.get(operation.name, 0.0), seconds)
         if status not in operation.allowed:
-            if operation.method == "delete" and status == 500 and "bucket name cannot be empty" in detail:
+            if (
+                not self.cbg_6190_fixed
+                and operation.method == "delete"
+                and status == 500
+                and "bucket name cannot be empty" in detail
+            ):
                 # CBG-6190: a Sync Gateway without the fix returns this 500 instead of the 404.  The fix goes into
-                # 4.2.0, and whether it is backported to earlier versions is not decided yet, so log it until it is.
-                cbl_warning(
-                    f"Known bug CBG-6190 (fixed in 4.2.0, backport to this version not decided): "
-                    f"{operation.name} on {sg}: {status} {detail}"
-                )
+                # 4.2.0, so on 4.2.0 or later this 500 is a regression and a violation.  Whether the fix is backported
+                # to earlier versions is not decided yet, so on them it is logged until it is.
+                cbl_warning(f"Known bug CBG-6190 (fixed in 4.2.0): {operation.name} on {sg}: {status} {detail}")
             elif operation.method == "post" and timed_out:
                 # CBG-5931: an upsert reloads the database before it writes the config registry, and loses the write
                 # when another node writes the registry first.  Each retry reloads again, so with other writers busy an
@@ -155,9 +163,14 @@ class TestDbConfigConcurrency(CBLTestClass):
         )
         config = await sg_cluster.sync_gateways[0].get_database_config(DB_NAME)
 
+        self.mark_test_step(
+            "Read the Sync Gateway version, to decide whether the CBG-6190 delete 500 is a known bug or a violation"
+        )
+        sg_version = Version((await sg_cluster.sync_gateways[0].get_version()).version)
+
         seed = int(cblpytest.extra_props.get(SEED_PROP, random.randrange(2**32)))
-        run = _ConcurrencyRun(sg_cluster, config, seed)
-        cbl_info(f"Seed {run.seed}, {len(sg_cluster.sync_gateways)} Sync Gateway nodes")
+        run = _ConcurrencyRun(sg_cluster, config, seed, sg_version >= CBG_6190_FIXED_IN)
+        cbl_info(f"Seed {run.seed}, {len(sg_cluster.sync_gateways)} Sync Gateway {sg_version} nodes")
         writers_done = asyncio.Event()
 
         async with asyncio.TaskGroup() as readers:
@@ -201,7 +214,8 @@ class TestDbConfigConcurrency(CBLTestClass):
 
         self.mark_test_step(
             "Check that every request returned within 30 seconds with a status its operation allows, "
-            "and that none returned a 500, apart from upserts that hit the known CBG-5931 stall"
+            "and that none returned a 500, apart from upserts that hit the known CBG-5931 stall and, "
+            "below Sync Gateway 4.2.0, the CBG-6190 delete 500"
         )
         assert not run.violations, f"{len(run.violations)} requests broke the rules (seed {run.seed}):\n" + "\n".join(
             str(v) for v in run.violations
