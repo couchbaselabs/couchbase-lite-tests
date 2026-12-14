@@ -863,7 +863,7 @@ class TestConfigReloadClients(CBLTestClass):
             erin_new = await _start_replicator(db[3], admin, _basic("erin", NEW_PASSWORD), [HOTELS])
             await _wait_idle(erin_new)
             await _assert_syncs(erin_new, db[3], admin, HOTELS, "t2erin")
-            await wait_for_refused_connection(await _start_replicator(db[3], admin, _basic("erin"), [HOTELS]), ts)
+            await _assert_refused(await _start_replicator(db[3], admin, _basic("erin"), [HOTELS]), ts)
 
             self.mark_test_step(
                 "Verify a push and pull replicator as `carol` stops with 10403, and a pull replicator as `carol` syncs"

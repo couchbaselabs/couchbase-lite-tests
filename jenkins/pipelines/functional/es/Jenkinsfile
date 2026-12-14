@@ -29,7 +29,7 @@ pipeline {
             agent { label ES_NODE }
             environment {
                 PATH = "${MAC_TOOL_PATH}:${env.PATH}"
-                KEYCHAIN_PASSWORD = credentials('mobile-qe-india'
+                KEYCHAIN_PASSWORD = credentials('mobile-qe-india')
             }
             steps {
                 sh 'security unlock-keychain -p "$KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db'
@@ -72,7 +72,7 @@ pipeline {
         stage('Run Test') {
             agent { label ES_NODE }
             environment {
-                KEYCHAIN_PASSWORD = credentials('mobile-qe-india'
+                KEYCHAIN_PASSWORD = credentials('mobile-qe-india')
                 PATH = "${MAC_TOOL_PATH}:${env.PATH}"
                 TS_ARTIFACTS_DIR = 'es'
             }
