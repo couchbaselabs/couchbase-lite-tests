@@ -731,28 +731,29 @@ class EdgeServer:
                 "target": target,
                 "bidirectional": bidirectional,
                 "continuous": continuous,
-                "collections": collections,
-                "channels": channels,
-                "doc_ids": doc_ids,
-                "headers": headers,
             }
+            optional = {"collections": collections, "channels": channels, "doc_ids": doc_ids, "headers": headers}
+            payload.update({key: value for key, value in optional.items() if value is not None})
 
             if trusted_root_certs:
                 payload["trusted_root_certs"] = trusted_root_certs
             if pinned_cert:
                 payload["pinned_cert"] = pinned_cert
+            auth: dict[str, str] = {}
             if user:
-                payload["user"] = user
+                auth["user"] = user
             if password:
-                payload["password"] = password
+                auth["password"] = password
             if session_cookie:
-                payload["session_cookie"] = session_cookie
+                auth["session_cookie"] = session_cookie
             if openid_token:
-                payload["openid_token"] = openid_token
+                auth["openid_token"] = openid_token
             if tls_client_cert:
-                payload["tls_client_cert"] = tls_client_cert
+                auth["tls_client_cert"] = tls_client_cert
             if tls_client_cert_key:
-                payload["tls_client_cert_key"] = tls_client_cert_key
+                auth["tls_client_cert_key"] = tls_client_cert_key
+            if auth:
+                payload["auth"] = auth
 
             response = await self._send_request("post", "/_replicate", JSONDictionary(payload))
             if not isinstance(response, dict):
