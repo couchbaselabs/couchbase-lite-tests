@@ -29,8 +29,10 @@ pipeline {
             agent { label ES_NODE }
             environment {
                 PATH = "${MAC_TOOL_PATH}:${env.PATH}"
+                KEYCHAIN_PASSWORD = credentials('mobile-qe-india'
             }
             steps {
+                sh 'security unlock-keychain -p "$KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db'
                 script {
                     if (!params.ES_VERSION?.trim()) { error "ES_VERSION is required: it is the version of the product under test" }
                     def proget = load 'jenkins/pipelines/shared/resolveProgetVersion.groovy'
@@ -70,13 +72,11 @@ pipeline {
         stage('Run Test') {
             agent { label ES_NODE }
             environment {
-                // Per-node credential, same convention as the dotnet pipeline.
-                KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
+                KEYCHAIN_PASSWORD = credentials('mobile-qe-india'
                 PATH = "${MAC_TOOL_PATH}:${env.PATH}"
                 TS_ARTIFACTS_DIR = 'es'
             }
             steps {
-                // Unlock keychain (single-quoted so the shell, not Groovy, expands the secret):
                 sh 'security unlock-keychain -p "$KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db'
                 echo "=== Run Edge server Tests"
                 // Lock on the node, as the JS pipeline does: both run the CBL-JS test server on this agent's localhost.
