@@ -2,6 +2,11 @@
 // jenkins/pipelines/main/es triggers it daily for new builds; it can also be run by hand.
 // With STRESS it runs the stress tests marked min_edge_servers (tests/functional/stress) instead.
 
+// Agent that runs version resolution and the tests (curl/python3, uv, terraform and bun for the localhost JS test server).
+def ES_NODE = 'qe-mac-india-03'
+// Homebrew (Apple Silicon and Intel) plus the default uv and bun install dirs; folders that don't exist are skipped.
+def MAC_TOOL_PATH = '/opt/homebrew/bin:/usr/local/bin:/Users/couchbase/.local/bin:/Users/couchbase/.bun/bin'
+
 pipeline {
     agent none
     parameters {
@@ -21,9 +26,9 @@ pipeline {
     }
     stages {
         stage('Resolve Versions') {
-            agent { label 'mac-mini-new' }
+            agent { label ES_NODE }
             environment {
-                PATH = "/opt/homebrew/opt/python@3.10/bin:/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+                PATH = "${MAC_TOOL_PATH}:${env.PATH}"
             }
             steps {
                 script {
@@ -63,17 +68,19 @@ pipeline {
             }
         }
         stage('Run Test') {
-            agent { label 'mac-mini-new' }
+            agent { label ES_NODE }
             environment {
-                KEYCHAIN_PASSWORD = credentials('mobile-qe')
-                PATH = "/opt/homebrew/opt/python@3.10/bin:/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+                // Per-node credential, same convention as the dotnet pipeline.
+                KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
+                PATH = "${MAC_TOOL_PATH}:${env.PATH}"
                 TS_ARTIFACTS_DIR = 'es'
             }
             steps {
-                // Unlock keychain:
-                sh 'security unlock-keychain -p ${KEYCHAIN_PASSWORD} ~/Library/Keychains/login.keychain-db'
+                // Unlock keychain (single-quoted so the shell, not Groovy, expands the secret):
+                sh 'security unlock-keychain -p "$KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db'
                 echo "=== Run Edge server Tests"
-                lock("mac-mini-new") {
+                // Lock on the node, as the JS pipeline does: both run the CBL-JS test server on this agent's localhost.
+                lock("${env.NODE_NAME}") {
                     // The stress tests run for 6 hours each.
                     timeout(time: params.STRESS ? 25 * 60 : 90, unit: 'MINUTES') {
                         sh """
