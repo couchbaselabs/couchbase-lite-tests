@@ -1,0 +1,10 @@
+# Cargo reads config from the directory it's run in, not from dependencies, so litecore's own
+# `.cargo/config.toml` doesn't apply when building this crate. These are the settings from it that
+# a host build needs: litecore's build.rs compiles its vendored SQLite itself, and rusqlite's
+# libsqlite3-sys must only generate bindings and link an empty stub archive.
+[env]
+SQLITE3_LIB_DIR = { value = "vendor/litecore/.cargo/sqlite-link-stub", relative = true }
+SQLITE3_INCLUDE_DIR = { value = "vendor/litecore/vendor/sqlite", relative = true }
+SQLITE3_STATIC = "1"
+SQLITE3_NO_PKG_CONFIG = "1"
+MACOSX_DEPLOYMENT_TARGET = "13.0"

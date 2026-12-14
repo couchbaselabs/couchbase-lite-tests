@@ -1,0 +1,43 @@
+[package]
+name = "testserver"
+description = "TDK test server for the Rust implementation of LiteCore (litecore-ffi)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98.0"
+publish = false
+
+# Stand-alone: keep cargo from treating litecore's workspace (under vendor/) as ours.
+[workspace]
+exclude = ["vendor"]
+
+[[bin]]
+name = "testserver"
+path = "src/main.rs"
+
+[features]
+default = []
+# Database encryption; needs the private TouchDB5-EE repo next to the litecore checkout.
+enterprise-edition = ["litecore-ffi/enterprise-edition"]
+
+[dependencies]
+# `vendor/litecore` is a symlink to (or clone of) the TouchDB5 repo; `scripts/build.sh` sets it up.
+# `native-ws` gives the replicator LiteCore's built-in WebSocket, since we have no platform one.
+litecore-ffi = { path = "vendor/litecore/ffi", features = ["native-ws"] }
+# Only for its Fleece decoder (document bodies cross the FFI as Fleece) and error types.
+litecore = { path = "vendor/litecore", default-features = false }
+
+base64 = "0.22"
+culpa = "1.0"
+serde_json = { version = "1.0", features = ["preserve_order"] }
+tiny_http = "0.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+tungstenite = "0.29"
+ureq = "3"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[profile.release]
+# Handlers report `todo!()`s (unimplemented LiteCore features) as HTTP errors by catching the
+# panic, so unwinding must stay on.
+panic = "unwind"
