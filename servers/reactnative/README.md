@@ -2,6 +2,8 @@
 
 A WebSocket-based test server for the [cbl-reactnative](https://github.com/Couchbase-Ecosystem/cbl-reactnative) SDK, following the same protocol as `servers/javascript/`.
 
+See [servers/AGENTS.md](../AGENTS.md) for the shared architecture and the full endpoint list, and [SETUP_GUIDE.md](SETUP_GUIDE.md) for a step-by-step local run.
+
 ## Architecture
 
 ```
@@ -9,7 +11,7 @@ Python Tests (pytest)
     ↕ WebSocket
 React Native App (this server)
     ↕ NativeModules bridge
-Couchbase Lite Enterprise 3.3.0 (iOS/Android native)
+cbl-reactnative SDK (Couchbase Lite for iOS/Android; the version is pinned in package.json)
     ↕ replication
 Couchbase Server + Sync Gateway (Docker)
 ```
@@ -24,7 +26,7 @@ As in `servers/javascript/`, WebSocket messages have no headers, so each request
 
 - Node.js >= 18
 - React Native CLI (`npx react-native`)
-- For Android: Android SDK, JDK 17, connected device or emulator
+- For Android: Android SDK, JDK 17, connected device
 - For iOS: macOS, Xcode 15+, CocoaPods
 
 ## Setup
@@ -40,10 +42,10 @@ cd ios && pod install && cd ..
 ## Build
 
 ```bash
-# Android debug APK
+# Android release APK
 ./scripts/build-android.sh
 
-# iOS debug build
+# iOS release build (device)
 ./scripts/build-ios.sh
 ```
 
@@ -64,7 +66,7 @@ npx react-native run-ios
 
 ### Automated (CI / Launch Arguments)
 
-The app supports **auto-connect via launch arguments**, eliminating manual interaction. Pass `deviceID` and `wsURL` when launching the app and it will connect automatically, retrying up to 30 times (2 s interval) if the WebSocket server isn't ready yet.
+The app supports **auto-connect via launch arguments**, eliminating manual interaction. Pass `deviceID` and `wsURL` when launching the app and it will connect automatically, retrying every 2 s until the WebSocket router is ready.
 
 **Android (adb):**
 
@@ -72,7 +74,7 @@ The app supports **auto-connect via launch arguments**, eliminating manual inter
 adb shell am start \
     -n com.cbltestserver/.MainActivity \
     --es deviceID "ws0" \
-    --es wsURL "ws://10.0.2.2:8765"
+    --es wsURL "ws://<host-ip>:8765"
 ```
 
 **iOS Simulator (xcrun):**
@@ -86,14 +88,14 @@ xcrun simctl launch booted com.cbltestserver \
 The helper script `scripts/install-android.sh` wraps the install + launch with auto-connect:
 
 ```bash
-./scripts/install-android.sh ws0 ws://10.0.2.2:8765
+./scripts/install-android.sh ws0 ws://<host-ip>:8765
 ```
 
 ### Manual
 
-1. Launch the app on the device/emulator
+1. Launch the app on the device
 2. Enter the device ID (e.g., `ws0`)
-3. Enter the WebSocket URL of the Python test client (e.g., `ws://10.0.2.2:8765` for Android emulator, or `ws://<host-ip>:8765` for physical device)
+3. Enter the WebSocket URL of the Python test client (e.g., `ws://<host-ip>:8765`)
 4. Tap **Connect**
 5. The app will register with the Python test client and begin processing test commands
 
@@ -107,7 +109,7 @@ In the test config JSON, add the server entry with WebSocket transport:
 {
   "test-servers": [
     {
-      "url": "ws://device-ip:8080",
+      "url": "ws://localhost:8765/ws0",
       "transport": "ws"
     }
   ]

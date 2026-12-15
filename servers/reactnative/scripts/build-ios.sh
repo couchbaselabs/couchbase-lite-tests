@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build iOS release app for the CBL Test Server React Native app.
+# Build the iOS release app (for a physical device; the simulator build is in SETUP_GUIDE.md section 5.4).
 # The release build embeds the JS bundle so Metro is not required at runtime.
 #
 # Usage: ./scripts/build-ios.sh
