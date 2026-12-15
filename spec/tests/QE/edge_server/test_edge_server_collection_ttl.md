@@ -94,3 +94,27 @@ Test that a `ttl` query parameter shorter than the collection TTL is applied as 
 2. Create a document `order_1` in `store.orders` with `?ttl=5` and verify the response's `expires` is the write time + 5 seconds.
 3. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the write time + 5 seconds.
 4. Poll for `order_1` until it returns 404 shortly after its expiry.
+
+## test_ttl_param_capped
+
+Test that a `ttl` query parameter longer than the collection TTL is capped at the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
+2. Create a document `cart_1` in `store.carts` with `?ttl=3600` and verify the response's `expires` is the write time + 10 seconds.
+3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+
+## test_expires_param_shorter
+
+Test that an `expires` query parameter earlier than the collection TTL is applied as given.
+
+1. Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.
+2. Create a document `order_1` in `store.orders` with `?expires` set to 5 seconds from now and verify the response's `expires` is that time.
+3. Retrieve `order_1` with `show_exp=true` and verify `_exp` is that time.
+
+## test_expires_param_capped
+
+Test that an `expires` query parameter later than the collection TTL is capped at the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
+2. Create a document `cart_1` in `store.carts` with `?expires` set to 1 hour from now and verify the response's `expires` is the write time + 10 seconds.
+3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
