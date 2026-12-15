@@ -10,6 +10,8 @@ mkdir -p $HOME/shell2http
 mkdir -p $HOME/user
 
 sudo dnf install -y wget
+# gdb lets collect-logs.sh record where each Edge Server thread is blocked
+sudo dnf install -y gdb
 
 curl -LO https://github.com/caddyserver/caddy/releases/download/v2.10.2/caddy_2.10.2_linux_amd64.tar.gz
 tar xvf caddy_2.10.2_linux_amd64.tar.gz caddy

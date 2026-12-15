@@ -87,6 +87,28 @@ fi
   sudo iptables -L ES_RULES -n --line-numbers
 } >"$STAGE/system/info.txt" 2>&1
 
+# What every Edge Server thread is blocked on. A stalled replication can be LiteCore's
+# actor pool (one "CBL Scheduler#N" thread per CPU) with every thread parked in a wait,
+# which no log shows. The kernel stack says whether each thread is waiting (futex) or
+# running, and gdb, when it is installed, names the function.
+ES_PID=$(pgrep -o -f "$EDGE_SERVER_BIN")
+{
+  if [ -z "$ES_PID" ]; then
+    echo "Edge Server is not running"
+  else
+    echo "=== Edge Server pid $ES_PID threads ==="
+    for task in /proc/"$ES_PID"/task/*; do
+      echo "--- tid ${task##*/} $(cat "$task/comm") state=$(awk '/^State:/ {print $2}' "$task/status") wchan=$(cat "$task/wchan")"
+      sudo cat "$task/stack"
+    done
+    if command -v gdb >/dev/null; then
+      echo
+      echo "=== gdb backtraces ==="
+      sudo timeout 60 gdb -p "$ES_PID" -batch -ex "set pagination off" -ex "thread apply all bt"
+    fi
+  fi
+} >"$STAGE/system/threads.txt" 2>&1
+
 TAR_ERR=$(tar czf "$OUT_DIR/$FILENAME" -C "$STAGE" . 2>&1)
 TAR_RC=$?
 
