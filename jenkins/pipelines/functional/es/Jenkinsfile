@@ -82,7 +82,7 @@ pipeline {
                 // Lock on the node, as the JS pipeline does: both run the CBL-JS test server on this agent's localhost.
                 lock("${env.NODE_NAME}") {
                     // The stress tests run for 6 hours each.
-                    timeout(time: params.STRESS ? 25 * 60 : 120, unit: 'MINUTES') {
+                    timeout(time: params.STRESS ? 25 * 60 : 180, unit: 'MINUTES') {
                         sh """
                             jenkins/pipelines/functional/es/test.sh \
                                 "${env.ES_FULL}" \
