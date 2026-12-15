@@ -253,8 +253,8 @@ async def _seed_large_collection(es: EdgeServerManager, keyspace: str, count: in
     """
     payload = "x" * size
     semaphore = asyncio.Semaphore(SEED_PARALLEL)
-    auth = aiohttp.BasicAuth(es.admin_user, es.admin_password)
-    async with aiohttp.ClientSession(f"http://{es}:{ES_PORT}", auth=auth) as session:
+    headers = get_basic_auth_headers(es.admin_user, es.admin_password)
+    async with aiohttp.ClientSession(f"http://{es}:{ES_PORT}", headers=headers) as session:
 
         async def post(start: int) -> None:
             docs = [
@@ -464,8 +464,18 @@ class TestDatabaseRekeyClients(CBLTestClass):
         admin = await env.restart(_keys(rekeyed, "travel", new_key))
         assert {*seeded, "t1_during"} <= await _es_ids(admin, hotels)
 
-        self.mark_test_step("Restart Edge Server with only the old key, and verify it fails to start")
-        await env.assert_start_fails(_keys(rekeyed, "travel", old_key))
+        if new_key is not None:
+            self.mark_test_step("Restart Edge Server with only the old key, and verify it fails to start")
+            await env.assert_start_fails(_keys(rekeyed, "travel", old_key))
+        else:
+            self.mark_test_step(
+                "Restart Edge Server with only the old key on the now unencrypted `travel`, and verify Edge Server "
+                "encrypts it at startup (a second `RekeyDatabaseEnded` for `travel`) and keeps its docs"
+            )
+            admin = await env.restart(_keys(rekeyed, "travel", old_key))
+            await _wait_rekeys_done(admin)
+            await _wait_for_audit(env, ("RekeyDatabaseEnded", '"travel"'), 2)
+            assert {*seeded, "t1_during"} <= await _es_ids(admin, hotels)
 
 
 WRONG_KEY_CASES: dict[str, dict[str, str | None]] = {
