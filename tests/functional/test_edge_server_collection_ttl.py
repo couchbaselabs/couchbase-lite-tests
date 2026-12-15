@@ -27,6 +27,8 @@ EXPIRY_SLACK = timedelta(seconds=1)
 PURGE_SLACK = timedelta(seconds=5)
 # How long before its expiry a document must still be present
 EARLY_PURGE_MARGIN = timedelta(seconds=2)
+# How long the update tests wait between creating a document and updating it
+UPDATE_DELAY = timedelta(seconds=10)
 
 
 def parse_expiry(value: Any) -> datetime:
@@ -94,13 +96,17 @@ async def put_timed(
     *,
     scope: str = "",
     collection: str = "",
+    rev: str | None = None,
 ) -> tuple[dict, tuple[datetime, datetime]]:
     """
-    PUT doc_id without an expiry, and return the response and the times just before and just
-    after the write, which bound the write time Edge Server bases the collection TTL on.
+    PUT doc_id without an expiry, as a create or, given rev, an update.  Return the response and
+    the times just before and just after the write, which bound the write time Edge Server bases
+    the collection TTL on.
     """
     before = datetime.now(UTC)
-    response = await edge_server.put_document_with_id(body, doc_id, ES_DB_NAME, scope=scope, collection=collection)
+    response = await edge_server.put_document_with_id(
+        body, doc_id, ES_DB_NAME, scope=scope, collection=collection, rev=rev
+    )
     return response, (before, datetime.now(UTC))
 
 
@@ -287,3 +293,75 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
             "Retrieve the document with `show_exp=true` and verify `_exp` is the write time + 10 seconds."
         )
         await assert_expiry(edge_server, doc_id, write_window, CARTS_TTL, scope="store", collection="carts")
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_update_resets_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step("Create a document `order_1` in `store.orders` without an expiry.")
+        created, (_, created_at) = await put_timed(
+            edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders"
+        )
+
+        self.mark_test_step("Wait 10 seconds, then update `order_1` without an expiry.")
+        await asyncio.sleep(UPDATE_DELAY.total_seconds())
+        _, update_window = await put_timed(
+            edge_server, {"item": "plum"}, "order_1", scope="store", collection="orders", rev=created["rev"]
+        )
+
+        self.mark_test_step(
+            "Retrieve `order_1` with `show_exp=true` and verify `_exp` is the update time + 20 seconds."
+        )
+        expiry = await assert_expiry(
+            edge_server, "order_1", update_window, ORDERS_TTL, scope="store", collection="orders"
+        )
+
+        self.mark_test_step("Wait until 5 seconds past the original expiry and verify `order_1` is still present.")
+        await asyncio.sleep((created_at + ORDERS_TTL + PURGE_SLACK - datetime.now(UTC)).total_seconds())
+        await edge_server.get_document(ES_DB_NAME, "order_1", scope="store", collection="orders")
+
+        self.mark_test_step("Poll for `order_1` until it returns 404 shortly after its new expiry.")
+        await wait_for_document_purged(
+            edge_server,
+            "order_1",
+            expiry - datetime.now(UTC) + PURGE_SLACK,
+            scope="store",
+            collection="orders",
+        )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_same_body_update_resets_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step("Create a document `order_1` in `store.orders` without an expiry.")
+        created, (_, created_at) = await put_timed(
+            edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders"
+        )
+
+        self.mark_test_step("Wait 10 seconds, then update `order_1` with the same body and without an expiry.")
+        await asyncio.sleep(UPDATE_DELAY.total_seconds())
+        _, update_window = await put_timed(
+            edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders", rev=created["rev"]
+        )
+
+        self.mark_test_step(
+            "Retrieve `order_1` with `show_exp=true` and verify `_exp` is the update time + 20 seconds."
+        )
+        expiry = await assert_expiry(
+            edge_server, "order_1", update_window, ORDERS_TTL, scope="store", collection="orders"
+        )
+
+        self.mark_test_step("Wait until 5 seconds past the original expiry and verify `order_1` is still present.")
+        await asyncio.sleep((created_at + ORDERS_TTL + PURGE_SLACK - datetime.now(UTC)).total_seconds())
+        await edge_server.get_document(ES_DB_NAME, "order_1", scope="store", collection="orders")
+
+        self.mark_test_step("Poll for `order_1` until it returns 404 shortly after its new expiry.")
+        await wait_for_document_purged(
+            edge_server,
+            "order_1",
+            expiry - datetime.now(UTC) + PURGE_SLACK,
+            scope="store",
+            collection="orders",
+        )

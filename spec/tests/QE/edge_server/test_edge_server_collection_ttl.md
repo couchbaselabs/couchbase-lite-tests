@@ -63,3 +63,25 @@ Test that a document created via POST with an auto-generated ID and no expiry ge
 1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
 2. Create a document in `store.carts` via POST without an expiry, and note its generated ID.
 3. Retrieve the document with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+
+## test_update_resets_expiry
+
+Test that updating a document without an expiry resets its expiry to the update time + the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.
+2. Create a document `order_1` in `store.orders` without an expiry.
+3. Wait 10 seconds, then update `order_1` without an expiry.
+4. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the update time + 20 seconds.
+5. Wait until 5 seconds past the original expiry and verify `order_1` is still present.
+6. Poll for `order_1` until it returns 404 shortly after its new expiry.
+
+## test_same_body_update_resets_expiry
+
+Test that updating a document with an unchanged body still resets its expiry to the update time + the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.
+2. Create a document `order_1` in `store.orders` without an expiry.
+3. Wait 10 seconds, then update `order_1` with the same body and without an expiry.
+4. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the update time + 20 seconds.
+5. Wait until 5 seconds past the original expiry and verify `order_1` is still present.
+6. Poll for `order_1` until it returns 404 shortly after its new expiry.
