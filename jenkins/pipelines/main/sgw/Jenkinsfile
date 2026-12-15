@@ -6,7 +6,7 @@
 def SGW_PRODUCT = "sync-gateway"
 
 pipeline {
-    agent { label 'macos-host || linux-host' }
+    agent { label 'sgw-functional' }
     environment {
         PATH = "/opt/homebrew/opt/python@3.10/bin:/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
     }
