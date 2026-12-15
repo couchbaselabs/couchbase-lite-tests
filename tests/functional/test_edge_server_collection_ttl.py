@@ -94,14 +94,14 @@ async def put_timed(
     *,
     scope: str = "",
     collection: str = "",
-) -> tuple[datetime, datetime]:
+) -> tuple[dict, tuple[datetime, datetime]]:
     """
-    PUT doc_id without an expiry, and return the times just before and just after the write,
-    which bound the write time Edge Server bases the collection TTL on.
+    PUT doc_id without an expiry, and return the response and the times just before and just
+    after the write, which bound the write time Edge Server bases the collection TTL on.
     """
     before = datetime.now(UTC)
-    await edge_server.put_document_with_id(body, doc_id, ES_DB_NAME, scope=scope, collection=collection)
-    return before, datetime.now(UTC)
+    response = await edge_server.put_document_with_id(body, doc_id, ES_DB_NAME, scope=scope, collection=collection)
+    return response, (before, datetime.now(UTC))
 
 
 async def assert_expiry(
@@ -137,7 +137,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
         self.mark_test_step("Create a document `cart_1` in `store.carts` without an expiry.")
-        write_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
+        _, write_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
 
         self.mark_test_step("Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
         expiry = await assert_expiry(edge_server, "cart_1", write_window, CARTS_TTL, scope="store", collection="carts")
@@ -159,7 +159,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
         self.mark_test_step("Create a document `doc_1` in `_default` without an expiry.")
-        write_window = await put_timed(edge_server, {"item": "apple"}, "doc_1")
+        _, write_window = await put_timed(edge_server, {"item": "apple"}, "doc_1")
 
         self.mark_test_step("Retrieve `doc_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
         expiry = await assert_expiry(edge_server, "doc_1", write_window, DEFAULT_TTL)
@@ -180,8 +180,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         self.mark_test_step(
             "Create a document `cart_1` in `store.carts` and a document `order_1` in `store.orders`, without an expiry."
         )
-        cart_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
-        order_window = await put_timed(edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders")
+        _, cart_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
+        _, order_window = await put_timed(edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders")
 
         self.mark_test_step(
             "Retrieve both with `show_exp=true` and verify `cart_1` expires at its write time + 10 seconds "
@@ -252,3 +252,19 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         assert "ttl must be in the range 2-1000000000000" in str(error.value.body), (
             f"Edge Server failed to start for another reason: {error.value.body}"
         )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_put_no_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step(
+            "Create a document `cart_1` in `store.carts` without an expiry and verify the response has no `expires` field."
+        )
+        response, write_window = await put_timed(
+            edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts"
+        )
+        assert "expires" not in response, f"PUT without an expiry returned an expires field: {response}"
+
+        self.mark_test_step("Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
+        await assert_expiry(edge_server, "cart_1", write_window, CARTS_TTL, scope="store", collection="carts")

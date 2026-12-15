@@ -47,3 +47,11 @@ Test that a document in a collection with no TTL gets no expiry and is not purge
 Test that a collection TTL of 0 in the config is rejected: a collection with no TTL leaves out the `ttl` key, and a TTL must be in the range 2-1000000000000 seconds.
 
 1. Start Edge Server on an empty database `db` with `store.carts` TTL of 0, and verify it fails to start with an error that `ttl` must be in the range 2-1000000000000.
+
+## test_put_no_expiry
+
+Test that a document created via PUT without an expiry gets the collection TTL, and that the PUT response has no `expires` field.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
+2. Create a document `cart_1` in `store.carts` without an expiry and verify the response has no `expires` field.
+3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
