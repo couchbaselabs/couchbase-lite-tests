@@ -42,6 +42,12 @@ def _format_console(msg: ConsoleMessage) -> str:
     return " ".join([formatted, *remaining])
 
 
+def is_native_ws_url(url: str) -> bool:
+    """A ws:// URL names a test server that dials the router itself (an app such as
+    React Native). An http:// URL names a JS browser page that the router opens."""
+    return urlparse(url).scheme == "ws"
+
+
 class WebSocketRouter:
     def __init__(self, server_urls: list[str]) -> None:
         self.__app = web.Application()
@@ -93,7 +99,7 @@ class WebSocketRouter:
         # Native WebSocket test servers (ws:// URLs, e.g. React Native) connect back to a
         # fixed port given in their URL. Otherwise let the OS choose one.
         bind_port = next(
-            (urlparse(u).port or 0 for u in self.__server_urls if urlparse(u).scheme == "ws"),
+            (urlparse(u).port or 0 for u in self.__server_urls if is_native_ws_url(u)),
             0,
         )
 
@@ -109,25 +115,26 @@ class WebSocketRouter:
         try:
             browser: Browser | None = None
             # Only the JS test server needs a browser page; native WebSocket test servers launch themselves
-            needs_browser = any(urlparse(u).scheme != "ws" for u in self.__server_urls)
+            needs_browser = any(not is_native_ws_url(u) for u in self.__server_urls)
             if CBLPyTestGlobal.auto_start_tdk_page and needs_browser:
                 playwright = await self.__browser_cleanup.enter_async_context(async_playwright())
                 browser = await playwright.chromium.launch()
                 self.__browser_cleanup.push_async_callback(browser.close)
 
             for ws_index, url in enumerate(self.__server_urls):
-                local_ip = self._lookup_ip(url)
                 cbl_info(f"Connecting to test server at {url}...")
-                params = {
-                    "tdkURL": f"ws://{local_ip}:{chosen_port}/",
-                    "autostart": "true",
-                    "device": f"ws{ws_index}",
-                }
-                query = urlencode(params)
-                is_native_ws = urlparse(url).scheme == "ws"
+                is_native_ws = is_native_ws_url(url)
                 timeout = 90 if is_native_ws else 30
-                if browser is not None and not is_native_ws:
-                    await self._open_tdk_page(browser, url, params["device"], query)
+                if not is_native_ws:
+                    # The JS test page learns the router's address from its query string
+                    local_ip = self._lookup_ip(url)
+                    params = {
+                        "tdkURL": f"ws://{local_ip}:{chosen_port}/",
+                        "autostart": "true",
+                        "device": f"ws{ws_index}",
+                    }
+                    if browser is not None:
+                        await self._open_tdk_page(browser, url, params["device"], urlencode(params))
 
                 t0 = time.monotonic()
                 try:

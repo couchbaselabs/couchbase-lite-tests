@@ -40,6 +40,7 @@ from environment.aws.server_setup.setup_server import main as server_main
 from environment.aws.sgw_setup.setup_sgw import main as sgw_main
 from environment.aws.topology_setup.setup_topology import (
     TopologyConfig,
+    connects_back_natively,
     connects_back_over_websocket,
     websocket_device_ids,
 )
@@ -184,7 +185,7 @@ def write_config(in_config_file: str, topology: TopologyConfig, output: IO[str])
             test_servers = []
             device_ids = websocket_device_ids([ts.platform for ts in topology.test_servers])
             for ts, device_id in zip(topology.test_servers, device_ids, strict=True):
-                if ts.platform.startswith("reactnative"):
+                if connects_back_natively(ts.platform):
                     # The app connects back to the pytest WebSocket router on a fixed port, so
                     # the URL only identifies the server: it carries the device ID that the
                     # app announces when it connects.

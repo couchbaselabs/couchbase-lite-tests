@@ -2,7 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from asyncio import wait_for
 from typing import cast
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 from uuid import uuid4
 
 from aiohttp import ClientResponse
@@ -14,7 +14,7 @@ from cbltest.httpclient import AsyncHTTPClient
 from cbltest.logging import cbl_trace, cbl_warning
 from cbltest.request_types import GetRootRequest, TestServerRequest, TestServerResponse
 from cbltest.responses import _response_registry, unwrap_ws_payload
-from cbltest.websocket_router import WebSocketRouter
+from cbltest.websocket_router import WebSocketRouter, is_native_ws_url
 
 
 class RequestTransport(ABC):
@@ -100,7 +100,7 @@ class _RequestWebSocketTransport(RequestTransport):
     def __init__(self, url: str, ws_router: WebSocketRouter) -> None:
         self.__url = url
         self.__ws_router = ws_router
-        self.__is_native_ws = urlparse(url).scheme == "ws"
+        self.__is_native_ws = is_native_ws_url(url)
 
     async def send(self, request: TestServerRequest, message_no: int) -> TestServerResponse:
         if request.payload is not None:

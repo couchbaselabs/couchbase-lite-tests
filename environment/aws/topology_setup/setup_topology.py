@@ -359,12 +359,22 @@ class LoadBalancerConfig:
         self.__hostname = hostname
 
 
+def connects_back_natively(platform: str) -> bool:
+    """
+    Whether test servers of this platform are apps that open the WebSocket
+    connection to the pytest router themselves (React Native). The TDK config
+    gives them a ws:// URL on the router's fixed port. A JS test server is
+    instead a browser page that the router opens, so it keeps an http:// URL.
+    """
+    return platform.startswith("reactnative")
+
+
 def connects_back_over_websocket(platform: str) -> bool:
     """
     Whether test servers of this platform connect back to the pytest WebSocket
     router, instead of serving HTTP that the TDK connects to.
     """
-    return platform == "js" or platform.startswith("reactnative")
+    return platform == "js" or connects_back_natively(platform)
 
 
 def websocket_device_ids(platforms: list[str]) -> list[str | None]:
