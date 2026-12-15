@@ -77,6 +77,12 @@ fi
   echo "=== listening ports ==="
   sudo ss -ltnp
   echo
+  # Recv-Q on a live client connection tells a stalled replication apart: bytes waiting
+  # there reached the host and Edge Server is not reading them, while 0 means they never
+  # arrived.
+  echo "=== Edge Server client connections ==="
+  sudo ss -tnpio state established '( sport = :59840 )'
+  echo
   echo "=== firewall (ES_RULES) ==="
   sudo iptables -L ES_RULES -n --line-numbers
 } >"$STAGE/system/info.txt" 2>&1
