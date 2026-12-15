@@ -12,3 +12,22 @@ Test that a document written to a named collection with a TTL gets the collectio
 2. Create a document `cart_1` in `store.carts` without an expiry.
 3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
 4. Poll for `cart_1` until it returns 404 shortly after its expiry.
+
+## test_ttl_on_default_collection
+
+Test that a document written to the `_default` collection with a TTL gets the collection's expiry and is purged after it.
+
+1. Start Edge Server on an empty database `db` with `_default` TTL of 10 seconds.
+2. Create a document `doc_1` in `_default` without an expiry.
+3. Retrieve `doc_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+4. Poll for `doc_1` until it returns 404 shortly after its expiry.
+
+## test_different_ttls_in_one_database
+
+Test that collections in one database apply their own TTLs, and each document is purged at its own expiry.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds and `store.orders` TTL of 20 seconds.
+2. Create a document `cart_1` in `store.carts` and a document `order_1` in `store.orders`, without an expiry.
+3. Retrieve both with `show_exp=true` and verify `cart_1` expires at its write time + 10 seconds and `order_1` at its write time + 20 seconds.
+4. Poll for `cart_1` until it returns 404 shortly after its expiry, and verify `order_1` is still present.
+5. Poll for `order_1` until it returns 404 shortly after its expiry.

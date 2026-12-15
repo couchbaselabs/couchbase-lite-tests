@@ -15,7 +15,9 @@ CONFIG_FILE = f"{SCRIPT_DIR}/edge_server_config/test_edge_server_collection_ttl.
 ES_DB_NAME = "db"
 
 # The TTLs in test_edge_server_collection_ttl.json
+DEFAULT_TTL = timedelta(seconds=10)
 CARTS_TTL = timedelta(seconds=10)
+ORDERS_TTL = timedelta(seconds=20)
 
 # _exp may be rounded to whole seconds
 EXPIRY_SLACK = timedelta(seconds=1)
@@ -57,9 +59,50 @@ async def wait_for_document_purged(
             if e.code == 404:
                 return
             raise
-        raise AssertionError(f"{doc_id} is still in {scope}.{collection}")
+        keyspace = edge_server.keyspace_builder(ES_DB_NAME, scope, collection)
+        raise AssertionError(f"{doc_id} is still in {keyspace}")
 
     await async_retry_assert(_poll, tenacity.wait_fixed(1), tenacity.stop_after_delay(timeout.total_seconds()))
+
+
+async def put_timed(
+    edge_server: EdgeServer,
+    body: dict,
+    doc_id: str,
+    *,
+    scope: str = "",
+    collection: str = "",
+) -> tuple[datetime, datetime]:
+    """
+    PUT doc_id without an expiry, and return the times just before and just after the write,
+    which bound the write time Edge Server bases the collection TTL on.
+    """
+    before = datetime.now(UTC)
+    await edge_server.put_document_with_id(body, doc_id, ES_DB_NAME, scope=scope, collection=collection)
+    return before, datetime.now(UTC)
+
+
+async def assert_expiry(
+    edge_server: EdgeServer,
+    doc_id: str,
+    write_window: tuple[datetime, datetime],
+    ttl: timedelta,
+    *,
+    scope: str = "",
+    collection: str = "",
+) -> datetime:
+    """
+    GET doc_id with show_exp=true, assert its `_exp` is the write time + ttl, where the write
+    happened within write_window (before, after), and return the expiry.
+    """
+    doc = await edge_server.get_document(ES_DB_NAME, doc_id, scope=scope, collection=collection, show_exp=True)
+    assert "_exp" in doc.body, f"{doc_id} has no _exp: {doc.body}"
+    expiry = parse_expiry(doc.body["_exp"])
+    before, after = write_window
+    earliest = before + ttl - EXPIRY_SLACK
+    latest = after + ttl + EXPIRY_SLACK
+    assert earliest <= expiry <= latest, f"{doc_id} _exp {expiry} is not between {earliest} and {latest}"
+    return expiry
 
 
 @pytest.mark.min_edge_servers(1)
@@ -70,19 +113,10 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
         self.mark_test_step("Create a document `cart_1` in `store.carts` without an expiry.")
-        before = datetime.now(UTC)
-        await edge_server.put_document_with_id(
-            {"item": "apple"}, "cart_1", ES_DB_NAME, scope="store", collection="carts"
-        )
-        after = datetime.now(UTC)
+        write_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
 
         self.mark_test_step("Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
-        doc = await edge_server.get_document(ES_DB_NAME, "cart_1", scope="store", collection="carts", show_exp=True)
-        assert "_exp" in doc.body, f"cart_1 has no _exp: {doc.body}"
-        expiry = parse_expiry(doc.body["_exp"])
-        earliest = before + CARTS_TTL - EXPIRY_SLACK
-        latest = after + CARTS_TTL + EXPIRY_SLACK
-        assert earliest <= expiry <= latest, f"cart_1 _exp {expiry} is not between {earliest} and {latest}"
+        expiry = await assert_expiry(edge_server, "cart_1", write_window, CARTS_TTL, scope="store", collection="carts")
 
         self.mark_test_step("Poll for `cart_1` until it returns 404 shortly after its expiry.")
         await wait_for_document_purged(
@@ -91,4 +125,64 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
             expiry - datetime.now(UTC) + PURGE_SLACK,
             scope="store",
             collection="carts",
+        )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_ttl_on_default_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `_default` TTL of 10 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step("Create a document `doc_1` in `_default` without an expiry.")
+        write_window = await put_timed(edge_server, {"item": "apple"}, "doc_1")
+
+        self.mark_test_step("Retrieve `doc_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
+        expiry = await assert_expiry(edge_server, "doc_1", write_window, DEFAULT_TTL)
+
+        self.mark_test_step("Poll for `doc_1` until it returns 404 shortly after its expiry.")
+        await wait_for_document_purged(edge_server, "doc_1", expiry - datetime.now(UTC) + PURGE_SLACK)
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_different_ttls_in_one_database(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step(
+            "Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds "
+            "and `store.orders` TTL of 20 seconds."
+        )
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step(
+            "Create a document `cart_1` in `store.carts` and a document `order_1` in `store.orders`, without an expiry."
+        )
+        cart_window = await put_timed(edge_server, {"item": "apple"}, "cart_1", scope="store", collection="carts")
+        order_window = await put_timed(edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders")
+
+        self.mark_test_step(
+            "Retrieve both with `show_exp=true` and verify `cart_1` expires at its write time + 10 seconds "
+            "and `order_1` at its write time + 20 seconds."
+        )
+        cart_expiry = await assert_expiry(
+            edge_server, "cart_1", cart_window, CARTS_TTL, scope="store", collection="carts"
+        )
+        order_expiry = await assert_expiry(
+            edge_server, "order_1", order_window, ORDERS_TTL, scope="store", collection="orders"
+        )
+
+        self.mark_test_step(
+            "Poll for `cart_1` until it returns 404 shortly after its expiry, and verify `order_1` is still present."
+        )
+        await wait_for_document_purged(
+            edge_server,
+            "cart_1",
+            cart_expiry - datetime.now(UTC) + PURGE_SLACK,
+            scope="store",
+            collection="carts",
+        )
+        await edge_server.get_document(ES_DB_NAME, "order_1", scope="store", collection="orders")
+
+        self.mark_test_step("Poll for `order_1` until it returns 404 shortly after its expiry.")
+        await wait_for_document_purged(
+            edge_server,
+            "order_1",
+            order_expiry - datetime.now(UTC) + PURGE_SLACK,
+            scope="store",
+            collection="orders",
         )
