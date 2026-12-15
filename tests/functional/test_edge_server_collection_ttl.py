@@ -130,7 +130,7 @@ async def assert_expiry(
 @pytest.mark.min_edge_servers(1)
 class TestEdgeServerCollectionTTL(CBLTestClass):
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_ttl_on_named_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+    async def test_named_collection_ttl(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
 
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
@@ -152,7 +152,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         )
 
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_ttl_on_default_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+    async def test_default_collection_ttl(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
 
         self.mark_test_step("Start Edge Server on an empty database `db` with `_default` TTL of 10 seconds.")
@@ -168,7 +168,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(edge_server, "doc_1", expiry)
 
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_different_ttls_in_one_database(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+    async def test_different_ttls(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
 
         self.mark_test_step(
@@ -216,7 +216,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         )
 
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_collection_without_ttl(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+    async def test_no_ttl_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
 
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.menu` having no TTL.")
@@ -236,7 +236,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await edge_server.get_document(ES_DB_NAME, "menu_1", scope="store", collection="menu")
 
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_ttl_zero_in_config(self, cblpytest: CBLPyTest, dataset_path: Path, tmp_path: Path) -> None:
+    async def test_ttl_zero(self, cblpytest: CBLPyTest, dataset_path: Path, tmp_path: Path) -> None:
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
 
         self.mark_test_step(
