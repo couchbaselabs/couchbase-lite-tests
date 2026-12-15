@@ -120,7 +120,9 @@ class _RequestWebSocketTransport(RequestTransport):
         if CBLPyTestGlobal.running_test_name is not None:
             data["ts_testName"] = CBLPyTestGlobal.running_test_name
 
-        await self.__ws_router.ensure_connected(self.__url)
+        if self.__is_native_ws:
+            # A test server that dials the router reconnects after a drop; a JS page never does
+            await self.__ws_router.ensure_connected(self.__url)
 
         future = self.__ws_router.register(message_no, self.__url)
         ws_conn = self.__ws_router.get_websocket_for_write(self.__url)

@@ -144,3 +144,23 @@ class TestRequestWebSocketTransport:
             ws_router.begin_reconnect.assert_called_once_with(url)
         else:
             ws_router.begin_reconnect.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("url", "waits"),
+        [("ws://localhost:8765/ws0", True), ("http://localhost:5173", False)],
+    )
+    async def test_only_a_native_test_server_is_waited_for(self, url: str, waits: bool) -> None:
+        ws_router = MagicMock()
+        ws_router.ensure_connected = AsyncMock()
+        ws_router.get_websocket_for_write.side_effect = IndexError(f"No WebSocket connection for the given URL ({url})")
+        transport = _RequestWebSocketTransport(url, ws_router)
+
+        # A dropped JS page fails the request at once; a native test server is given time to reconnect
+        with pytest.raises(IndexError):
+            await transport.send(_FakeGetDocumentRequest(), 1)
+
+        if waits:
+            ws_router.ensure_connected.assert_awaited_once_with(url)
+        else:
+            ws_router.ensure_connected.assert_not_awaited()
