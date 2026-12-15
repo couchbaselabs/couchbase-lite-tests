@@ -54,7 +54,8 @@
             "format": "text"
         },
         "domains": {
-            "Listener": "info"
+            "Listener": "info",
+            "Sync": "verbose"
         }
     }
 }

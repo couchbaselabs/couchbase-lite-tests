@@ -72,6 +72,10 @@ PYTEST_ARGS=(
   --config config.json
   --dataset-version 3.2
   -m min_test_servers
+  # Right after each failed test that uses an Edge Server, collect its logs into the
+  # current directory (es-collect-<host>-<timestamp>.tar.gz) before the next test
+  # restarts it and loses them; teardown archives them.
+  --es-collect-on-test-failure
 )
 if [ -n "$TEST_FILTER" ]; then
   PYTEST_ARGS+=(-k "$TEST_FILTER" --no-result-upload)
