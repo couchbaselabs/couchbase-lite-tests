@@ -18,11 +18,16 @@ package com.couchbase.lite.mobiletest.util;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -33,11 +38,12 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.channels.Channels;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
@@ -50,6 +56,8 @@ public final class NetUtils {
     public static final int DEFAULT_PORT = 8080;
 
     private static final String TAG = "NET_UTIL";
+
+    private static final int DOWNLOAD_ATTEMPTS = 3;
 
     private static final String GITHUB_BASE_URL  = "https://media.githubusercontent.com/media/";
     private static final String ASSET_BASE_URL
@@ -66,12 +74,102 @@ public final class NetUtils {
         }
     }
 
+    private static final class DownloadException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private final boolean retryable;
+
+        DownloadException(@NonNull String message, boolean retryable) {
+            super(message);
+            this.retryable = retryable;
+        }
+    }
+
     // Fetch a file from the given path.  If it doesn't look like a URL, add the default base URL.
+    // Throws FileNotFoundException if the server has no such file.
     public static void fetchFile(@NonNull String path, @NonNull File destFile) throws IOException {
         final URL url = new URL((path.startsWith("http") ? path : ASSET_BASE_URL + path));
-        try (InputStream in = url.openStream(); FileOutputStream out = new FileOutputStream(destFile)) {
-            out.getChannel().transferFrom(Channels.newChannel(in), 0, Long.MAX_VALUE);
+
+        long wait = 1000;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                fetchOnce(url, destFile);
+                return;
+            }
+            catch (FileNotFoundException e) {
+                throw new FileNotFoundException(e.getMessage() + " (attempt " + attempt + ")");
+            }
+            catch (IOException e) {
+                final boolean retryable = !(e instanceof DownloadException) || ((DownloadException) e).retryable;
+                final String msg = (e instanceof DownloadException) ? e.getMessage() : failureMessage(url, e.toString());
+                if (!retryable || (attempt >= DOWNLOAD_ATTEMPTS)) {
+                    throw new IOException(msg + " (attempt " + attempt + ")", e);
+                }
+
+                Log.p(TAG, msg + " (attempt " + attempt + " of " + DOWNLOAD_ATTEMPTS + "), retrying in " + wait + "ms");
+                try { Thread.sleep(wait); }
+                catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(msg + " (interrupted while waiting to retry)", ie);
+                }
+                wait *= 2;
+            }
         }
+    }
+
+    private static void fetchOnce(@NonNull URL url, @NonNull File destFile) throws IOException {
+        final HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setConnectTimeout(10_000);
+        conn.setReadTimeout(60_000);
+        try {
+            final int status = conn.getResponseCode();
+            if (status == HttpURLConnection.HTTP_NOT_FOUND) {
+                throw new FileNotFoundException(failureMessage(url, "404"));
+            }
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new DownloadException(
+                    failureMessage(url, status + readErrorBody(conn)),
+                    (status == 408) || (status == 429) || (status >= 500));
+            }
+
+            // Local file errors are not retryable, only errors reading the response are
+            final File partFile = new File(destFile.getPath() + ".part");
+            final FileOutputStream partOut;
+            try { partOut = new FileOutputStream(partFile); }
+            catch (IOException e) {
+                throw new DownloadException("Unable to save downloaded file at " + partFile + ": " + e, false);
+            }
+            try (InputStream in = conn.getInputStream(); FileOutputStream out = partOut) {
+                final byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    try { out.write(buffer, 0, read); }
+                    catch (IOException e) {
+                        throw new DownloadException("Unable to write downloaded file at " + partFile + ": " + e, false);
+                    }
+                }
+            }
+            if (!partFile.renameTo(destFile)) {
+                throw new DownloadException("Failed renaming " + partFile + " to " + destFile, false);
+            }
+        }
+        finally { conn.disconnect(); }
+    }
+
+    @NonNull
+    private static String failureMessage(@NonNull URL url, @NonNull String reason) {
+        return "Failed to download file from URL '" + url + "' : " + reason;
+    }
+
+    @NonNull
+    private static String readErrorBody(@NonNull HttpURLConnection conn) {
+        final InputStream err = conn.getErrorStream();
+        if (err == null) { return ""; }
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(err, StandardCharsets.UTF_8))) {
+            final String body = reader.lines().collect(Collectors.joining("\n"));
+            return body.isEmpty() ? "" : " (response body: " + body.substring(0, Math.min(body.length(), 200)) + ")";
+        }
+        catch (IOException | UncheckedIOException e) { return ""; }
     }
 
     @NonNull

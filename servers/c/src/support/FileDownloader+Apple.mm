@@ -22,16 +22,24 @@ namespace ts::support {
 
             // Copied out of the handler: its autoreleased objects are freed before the wait returns.
             __block std::string errorMessage;
+            __block bool retryable = false;
+            __block int httpStatus = 0;
             NSURLSessionConfiguration* config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+            config.timeoutIntervalForResource = 60;
             NSURLSession* session = [NSURLSession sessionWithConfiguration: config];
             NSURLSessionDownloadTask* task = [session downloadTaskWithURL: nsUrl completionHandler:
                                               ^(NSURL *location, NSURLResponse* response, NSError* err) {
                 NSInteger status = [response isKindOfClass: [NSHTTPURLResponse class]] ? ((NSHTTPURLResponse*)response).statusCode : 0;
                 NSError* moveError = nil;
                 if (err) {
-                    errorMessage = err.localizedDescription.UTF8String;
+                    errorMessage = FileDownloader::failureMessage(url, err.localizedDescription.UTF8String);
+                    retryable = true;
                 } else if (status != 200) {
-                    errorMessage = "Failed to download file from URL '" + url + "' : " + std::to_string(status);
+                    NSData* body = [NSData dataWithContentsOfURL: location];
+                    std::string bodyText = body ? std::string((const char*)body.bytes, body.length) : "";
+                    errorMessage = FileDownloader::failureMessage(url, std::to_string(status), bodyText);
+                    retryable = FileDownloader::isRetryableStatus((int)status);
+                    httpStatus = (int)status;
                 } else if (![[NSFileManager defaultManager] moveItemAtURL: location toURL: destUrl error: &moveError]) {
                     errorMessage = moveError.localizedDescription.UTF8String;
                 }
@@ -43,7 +51,7 @@ namespace ts::support {
             [session finishTasksAndInvalidate];
 
             if (!errorMessage.empty()) {
-                throw std::runtime_error(errorMessage);
+                throw DownloadError(errorMessage, retryable, httpStatus);
             }
         }
     }

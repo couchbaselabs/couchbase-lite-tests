@@ -29,6 +29,13 @@ export class HTTPError extends Error {
   }
 }
 
+/** "404 Not Found", or just "404" when the response has no reason phrase (as on iOS). */
+export function statusLine(response: Response): string {
+  return response.statusText
+    ? `${response.status} ${response.statusText}`
+    : `${response.status}`;
+}
+
 export function check(cond: boolean, message: string): asserts cond {
   if (!cond) {
     throw new HTTPError(400, message);

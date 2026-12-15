@@ -282,7 +282,7 @@ public final class DatabaseService {
             final File datasetFile = new File(tmpDir, datasetFileName);
             Log.p(TAG, "Fetching dataset: " + datasetUri + " to " + datasetFile);
             try { NetUtils.fetchFile(datasetUri, datasetFile); }
-            catch (IOException e) { throw new ServerError("Failed downloading dataset: " + datasetUri, e); }
+            catch (IOException e) { throw new ServerError(String.valueOf(e.getMessage()), e); }
 
             try (InputStream in = fileUtils.asStream(datasetFile)) { fileUtils.unzip(in, tmpDir); }
             catch (IOException e) { throw new ServerError("Failed unzipping dataset: " + datasetFile, e); }

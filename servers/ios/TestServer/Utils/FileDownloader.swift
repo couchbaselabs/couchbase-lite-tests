@@ -8,18 +8,61 @@
 import Foundation
 
 struct FileDownloader {
-    enum DownloadError: Error {
-        case notFound(URL)
-        case badStatus(URL, Int)
+    enum DownloadError: LocalizedError {
+        case notFound(URL, attempt: Int = 1)
+        case failed(String, retryable: Bool)
+
+        var errorDescription: String? {
+            switch self {
+            case .notFound(let url, let attempt):
+                return "Failed to download file from URL '\(url.absoluteString)' : 404 (attempt \(attempt))"
+            case .failed(let message, _):
+                return message
+            }
+        }
+
+        var isRetryable: Bool {
+            if case .failed(_, true) = self {
+                return true
+            }
+            return false
+        }
     }
 
+    private static let attempts = 3
+
     static func download(url: URL, to path: String) throws {
+        var wait: TimeInterval = 1
+        for attempt in 1... {
+            do {
+                try downloadOnce(url: url, to: path)
+                return
+            } catch let error as DownloadError where error.isRetryable {
+                if attempt >= attempts {
+                    throw DownloadError.failed("\(error.localizedDescription) (attempt \(attempt))", retryable: true)
+                }
+
+                Log.log(level: .warning,
+                        message: "\(error.localizedDescription) (attempt \(attempt) of \(attempts)), retrying in \(Int(wait * 1000))ms")
+                Thread.sleep(forTimeInterval: wait)
+                wait *= 2
+            } catch DownloadError.notFound(let url, _) {
+                throw DownloadError.notFound(url, attempt: attempt)
+            } catch let error as DownloadError {
+                throw DownloadError.failed("\(error.localizedDescription) (attempt \(attempt))", retryable: false)
+            }
+        }
+    }
+
+    private static func downloadOnce(url: URL, to path: String) throws {
         let destUrl = URL(fileURLWithPath: path)
                 
         let sema = DispatchSemaphore(value: 0)
         var caughtError: Error?
+        let prefix = "Failed to download file from URL '\(url.absoluteString)' : "
 
         let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 60
         let session = URLSession(configuration: config)
         let task = session.downloadTask(with: url) { location, response, err in
             defer {
@@ -27,7 +70,7 @@ struct FileDownloader {
             }
             
             if let err = err {
-                caughtError = err
+                caughtError = DownloadError.failed(prefix + err.localizedDescription, retryable: true)
                 return
             }
             
@@ -37,20 +80,22 @@ struct FileDownloader {
                 return
             }
             if status != 200 {
-                caughtError = DownloadError.badStatus(url, status)
+                let body = location.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+                let bodyText = body.isEmpty ? "" : " (response body: \(body.prefix(200)))"
+                caughtError = DownloadError.failed(prefix + "\(status)" + bodyText,
+                                                   retryable: status == 408 || status == 429 || status >= 500)
                 return
             }
 
             guard let location = location else {
-                caughtError = NSError(domain: NSURLErrorDomain, code: NSURLErrorUnknown,
-                                      userInfo: [NSLocalizedDescriptionKey: "No file location returned"])
+                caughtError = DownloadError.failed(prefix + "No file location returned", retryable: true)
                 return
             }
             
             do {
                 try FileManager.default.moveItem(at: location, to: destUrl)
             } catch {
-                caughtError = error
+                caughtError = DownloadError.failed(prefix + error.localizedDescription, retryable: false)
             }
         }
         

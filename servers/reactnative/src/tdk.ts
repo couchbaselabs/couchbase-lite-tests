@@ -36,6 +36,7 @@ import {
   isObject,
   normalizeCollectionID,
   collectionIDWithScope,
+  statusLine,
 } from './utils';
 import {Snapshot} from './snapshot';
 import type {TestRequest} from './testServer';
@@ -55,6 +56,11 @@ interface ReplicatorInfo {
 }
 
 export const APIVersion = 1;
+
+/** How many times to attempt each blob fetch before giving up. */
+const kFetchAttempts = 2;
+/** Per-attempt fetch timeout: both attempts and the 1s wait end before the client gives up after 120s. */
+const kFetchTimeoutMs = 55_000;
 
 export class TDKImpl implements tdk.TDK {
   private engine: CblReactNativeEngine;
@@ -1308,15 +1314,16 @@ export class TDKImpl implements tdk.TDK {
       } else {
         absURL = tdk.kBlobBaseURL + blobURL;
       }
-      const response = await fetch(absURL);
-      if (response.status !== 200) {
-        const status = response.status === 404 ? 400 : 502;
-        throw new HTTPError(
-          status,
-          `Unable to load blob from <${absURL}>: ${response.status} ${response.statusText}`,
-        );
-      }
-      const data = await response.arrayBuffer();
+      const data = await this.fetchWithRetry(absURL, async response => {
+        if (response.status !== 200) {
+          const status = response.status === 404 ? 400 : 502;
+          throw new HTTPError(
+            status,
+            `Unable to load blob from <${absURL}>: ${statusLine(response)}`,
+          );
+        }
+        return response.arrayBuffer();
+      });
       const bytes = new Uint8Array(data);
       return {
         _type: 'blob',
@@ -1330,6 +1337,42 @@ export class TDKImpl implements tdk.TDK {
         throw e;
       }
       throw new HTTPError(400, `Failed to download blob: ${e}`);
+    }
+  }
+
+  /** Retries network errors and 408, 429 and 5xx up to kFetchAttempts times; an HTTPError from `consume` is final. */
+  private async fetchWithRetry<T>(
+    url: string,
+    consume: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    let wait = 1_000;
+    for (let attempt = 1; ; attempt++) {
+      let lastError: unknown;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), kFetchTimeoutMs);
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        const status = response.status;
+        if (status < 500 && status !== 408 && status !== 429) {
+          return await consume(response);
+        }
+        const body = (await response.text().catch(() => '')).slice(0, 200);
+        lastError = `${statusLine(response)}${body ? ` (response body: ${body})` : ''}`;
+      } catch (e) {
+        if (e instanceof HTTPError) {
+          throw new HTTPError(e.code, `${e.message} (attempt ${attempt})`);
+        }
+        lastError = e;
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (attempt >= kFetchAttempts) {
+        throw new HTTPError(502, `Unable to fetch <${url}> : ${String(lastError)} (attempt ${attempt})`);
+      }
+      this.log(`Fetch of ${url} failed (attempt ${attempt} of ${kFetchAttempts}): ${String(lastError)}; retrying in ${wait}ms`);
+      await new Promise(resolve => setTimeout(resolve, wait));
+      wait *= 2;
     }
   }
 
