@@ -13,6 +13,7 @@ You own everything under `servers/`:
 | `ios/` | Swift | Xcode | iOS device + simulator | HTTP |
 | `jak/` | Java / Kotlin | Gradle | Android, JVM Desktop, Web Service | HTTP |
 | `javascript/` | TypeScript | Vite / Vitest | Browser | **WebSocket** (not HTTP) |
+| `reactnative/` | TypeScript (React Native 0.76) | npm + Gradle (Android) / CocoaPods + Xcode (iOS) | Android and iOS devices | **WebSocket** (not HTTP); the app dials out to the pytest router |
 
 You do **not** own the API spec (`spec/`), the framework (`client/`), or the tests (`tests/`), but you understand how they consume your server implementations.
 
@@ -153,6 +154,29 @@ request/response payload, and the client strips every `ts_*` key from responses 
 `client/src/cbltest/responses.py`). **`ts_` is therefore a reserved prefix:** test documents must never use
 top-level `ts_*` properties, and handlers must never return payload keys starting with `ts_`.
 
+### React Native (`reactnative/`)
+
+```
+reactnative/
+├── package.json                # cbl-test-server-reactnative; pins cbl-reactnative
+├── app.json, index.js
+├── android/                    # Gradle project (com.cbltestserver)
+├── ios/                        # CblTestServer.xcodeproj + Podfile
+├── scripts/                    # build-android.sh, build-ios.sh, install-android.sh, bundle-datasets.js
+└── src/
+    ├── App.tsx                 # UI; auto-connects from launch arguments (deviceID, wsURL)
+    ├── testServer.ts           # Main server (WebSocket)
+    ├── tdk.ts
+    ├── tdkSchema.ts
+    ├── snapshot.ts, keyPath.ts
+    ├── utils.ts
+    ├── logSlurpSender.ts
+    └── webSocketClient.ts      # WebSocket transport
+```
+
+Build: `reactnative_register.py` runs `npm install` (its `postinstall` bundles the datasets), then `./gradlew assembleRelease` (Android APK) or `pod install` and `xcodebuild` (iOS app). `scripts/build-*.sh` are hand-run equivalents.
+**Note:** Like JS, RN uses **WebSocket**, but the app is the WebSocket *client*. The orchestrator launches it with `deviceID` (`ws<N>`) and `wsURL` (`ws://<host-ip>:8765`). It dials out to the pytest router and retries until the router answers. `/startListener`, `/stopListener` and the multipeer endpoints answer 501 (cbl-reactnative has no listener or multipeer).
+
 ## Build Script Pattern (every platform)
 
 1. **Download CBL SDK** — `download_cbl.sh` / `download_cbl.ps1`
@@ -168,14 +192,14 @@ Scripts must support both release URLs (`BLD_NUM=0`) and CI URLs.
 
 When adding a new endpoint, **every** platform must be updated. Examples:
 
-| Endpoint | C (`dispatcher/`) | .NET (`Handlers/`) | Swift (`Handlers/`) | JVM (`endpoints/v1/`) | JS (`src/`) |
-|---|---|---|---|---|---|
-| GET `/` | `GetRoot.cpp` | `GetRootHandler.cs` | `GetRootHandler.swift` | `TestApp.java` | `testServer.ts` |
-| POST `/reset` | `PostReset.cpp` | `ResetDatabaseHandler.cs` | `ResetHandler.swift` | `Session.java` | `tdk.ts` |
-| POST `/startReplicator` | `PostStartReplicator.cpp` | `StartReplicatorHandler.cs` | `StartReplicator.swift` | `ReplicatorManager.java` | `tdk.ts` |
-| POST `/runQuery` | `PostRunQuery.cpp` | `RunQueryHandler.cs` | `RunQuery.swift` | `RunQuery.java` | `tdk.ts` |
-| POST `/snapshotDocuments` | `PostSnapshotDocuments.cpp` | `SnapshotDocumentsHandler.cs` | `SnapshotDocuments.swift` | `SnapshotDocs.java` | `snapshot.ts` |
-| POST `/verifyDocuments` | `PostVerifyDocuments.cpp` | `VerifyDocumentsHandler.cs` | `VerifyDocuments.swift` | `VerifyDocs.java` | `snapshot.ts` |
+| Endpoint | C (`dispatcher/`) | .NET (`Handlers/`) | Swift (`Handlers/`) | JVM (`endpoints/v1/`) | JS (`src/`) | RN (`src/`) |
+|---|---|---|---|---|---|---|
+| GET `/` | `GetRoot.cpp` | `GetRootHandler.cs` | `GetRootHandler.swift` | `TestApp.java` | `testServer.ts` | `tdk.ts` |
+| POST `/reset` | `PostReset.cpp` | `ResetDatabaseHandler.cs` | `ResetHandler.swift` | `Session.java` | `tdk.ts` | `tdk.ts` |
+| POST `/startReplicator` | `PostStartReplicator.cpp` | `StartReplicatorHandler.cs` | `StartReplicator.swift` | `ReplicatorManager.java` | `tdk.ts` | `tdk.ts` |
+| POST `/runQuery` | `PostRunQuery.cpp` | `RunQueryHandler.cs` | `RunQuery.swift` | `RunQuery.java` | `tdk.ts` | `tdk.ts` |
+| POST `/snapshotDocuments` | `PostSnapshotDocuments.cpp` | `SnapshotDocumentsHandler.cs` | `SnapshotDocuments.swift` | `SnapshotDocs.java` | `snapshot.ts` | `snapshot.ts` |
+| POST `/verifyDocuments` | `PostVerifyDocuments.cpp` | `VerifyDocumentsHandler.cs` | `VerifyDocuments.swift` | `VerifyDocs.java` | `snapshot.ts` | `snapshot.ts` |
 
 ## Deployment Registration
 
@@ -196,7 +220,7 @@ Each platform is registered for AWS deployment in [environment/aws/topology_setu
 - **Handle API v1 and v2** — version is sent in `CBLTest-API-Version` header.
 - **Return required response headers**: `CBLTest-API-Version`, `CBLTest-Server-ID`.
 - **Return proper error codes** with descriptive messages on failure.
-- **Adding a new endpoint** requires updates in: all 5 platforms + the OpenAPI spec + the Python framework.
+- **Adding a new endpoint** requires updates in: all 6 platforms (C, .NET, iOS, JVM, JavaScript, React Native) + the OpenAPI spec + the Python framework.
 - **New platform?** Follow existing patterns and add a `*_register.py` in `environment/aws/topology_setup/test_server_platforms/`.
 - **Build scripts** must support release (`BLD_NUM=0`) and CI URLs.
 - **Keep handler logic consistent** across platforms — same validation and error semantics.
@@ -238,6 +262,10 @@ cd servers/jak/webservice && ./gradlew jar            -PcblVersion=4.0.0-43 -Pda
 
 # JavaScript
 cd servers/javascript && npm install && npm run dev
+
+# React Native (the orchestrator, reactnative_register.py, runs the same steps)
+cd servers/reactnative && ./scripts/build-android.sh
+cd servers/reactnative && ./scripts/build-ios.sh
 ```
 
 ## Cross-References

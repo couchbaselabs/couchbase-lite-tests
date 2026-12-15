@@ -4,7 +4,7 @@
 
 This is the **Couchbase Lite System Test Harness** ("TDK"). It runs multi-device system tests
 (Couchbase Lite ↔ Sync Gateway ↔ Couchbase Server) to verify Couchbase Lite releases on all
-platforms (C, .NET, iOS/Swift, JVM/Kotlin, JavaScript).
+platforms (C, .NET, iOS/Swift, JVM/Kotlin, JavaScript, React Native).
 
 ## Architecture Overview
 
@@ -16,7 +16,7 @@ Environment (CBS + SGW)  →  Client/TDK (Python)  →  Test Servers (C/.NET/iOS
 
 - `client/` — Python `cbltest` package: test framework, pytest plugins, request/response types
 - `tests/functional/` — functional tests; `tests/multiplatform/` — tests needing several test servers (long-running stress tests sit in each suite's `stress/` folder); `tests/upgrade_sgw/` — SGW upgrade tests
-- `servers/{c,dotnet,ios,jak,javascript}/` — Per-platform test server implementations
+- `servers/{c,dotnet,ios,jak,javascript,reactnative}/` — Per-platform test server implementations
 - `environment/{aws,docker}/` — Infrastructure (Terraform, Docker Compose)
 - `jenkins/pipelines/` — Per-platform CI/CD pipelines
 - `spec/api/api.yaml` — OpenAPI spec defining the test server REST API
