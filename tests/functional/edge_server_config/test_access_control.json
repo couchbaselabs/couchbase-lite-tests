@@ -55,7 +55,8 @@
         },
         "domains": {
             "Listener": "info",
-            "Sync": "verbose"
+            "Sync": "verbose",
+            "BLIPMessages": "info"
         }
     }
 }
