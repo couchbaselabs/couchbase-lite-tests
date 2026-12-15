@@ -20,9 +20,9 @@ pipeline {
     }
     stages {
         stage('Resolve Versions') {
-            agent { label 'mac-mini-new' }
+            agent { label 'qe-mac-india-03' }
             environment {
-                PATH = "/opt/homebrew/opt/python@3.10/bin:/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+                PATH = "/opt/homebrew/bin:/usr/local/bin:/Users/couchbase/.local/bin:/Users/couchbase/.bun/bin:${env.PATH}"
             }
             steps {
                 script {
@@ -61,19 +61,19 @@ pipeline {
             }
         }
         stage('Run Test') {
-            agent { label 'mac-mini-new' }
+            agent { label 'qe-mac-india-03' }
             environment {
-                KEYCHAIN_PASSWORD = credentials('mobile-qe')
-                PATH = "/opt/homebrew/opt/python@3.10/bin:/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+                KEYCHAIN_PASSWORD = credentials('mobile-qe-india')
+                PATH = "/opt/homebrew/bin:/usr/local/bin:/Users/couchbase/.local/bin:/Users/couchbase/.bun/bin:${env.PATH}"
                 TS_ARTIFACTS_DIR = 'es'
             }
             steps {
                 // Unlock keychain:
                 sh 'security unlock-keychain -p ${KEYCHAIN_PASSWORD} ~/Library/Keychains/login.keychain-db'
                 echo "=== Run Edge server Tests"
-                lock("mac-mini-new") {
+                lock("qe-mac-india-03") {
                     // The stress tests run for 6 hours each.
-                    timeout(time: params.STRESS ? 25 * 60 : 90, unit: 'MINUTES') {
+                    timeout(time: params.STRESS ? 25 * 60 : 180, unit: 'MINUTES') {
                         sh """
                             jenkins/pipelines/functional/es/test.sh \
                                 "${env.ES_FULL}" \
