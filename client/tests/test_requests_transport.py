@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from cbltest.api.error import CblRemoteBadResponseError, CblTestServerBadResponseError
+from cbltest.api.error import CblRemoteBadResponseError, CblTestServerBadResponseError, CblTimeoutError
 from cbltest.request_types import TestServerRequest as _Request
 from cbltest.requests_transport import _RequestHttpTransport, _RequestWebSocketTransport
 from cbltest.responses import TestServerResponse as _Response
@@ -117,3 +117,30 @@ class TestRequestWebSocketTransport:
         assert str(exc_info.value) == (
             "POST /getDocument returned 404: (TESTSERVER / 404) Document '_default._default.doc1' not found"
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("url", "reconnects"),
+        [("ws://localhost:8765/ws0", True), ("http://localhost:5173", False)],
+    )
+    async def test_timeout_drops_only_a_native_connection(
+        self, url: str, reconnects: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def no_reply(*args: object, **kwargs: object) -> dict:
+            raise TimeoutError
+
+        monkeypatch.setattr("cbltest.requests_transport.wait_for", no_reply)
+        ws_router = MagicMock()
+        ws_router.ensure_connected = AsyncMock()
+        ws_router.get_websocket_for_write.return_value.send_str = AsyncMock()
+        transport = _RequestWebSocketTransport(url, ws_router)
+
+        with pytest.raises(CblTimeoutError):
+            await transport.send(_FakeGetDocumentRequest(), 1)
+
+        ws_router.register.assert_called_once_with(1, url)
+        ws_router.unregister.assert_called_once_with(1)
+        if reconnects:
+            ws_router.begin_reconnect.assert_called_once_with(url)
+        else:
+            ws_router.begin_reconnect.assert_not_called()
