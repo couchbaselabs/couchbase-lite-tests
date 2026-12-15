@@ -55,3 +55,11 @@ Test that a document created via PUT without an expiry gets the collection TTL, 
 1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
 2. Create a document `cart_1` in `store.carts` without an expiry and verify the response has no `expires` field.
 3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+
+## test_post_no_expiry
+
+Test that a document created via POST with an auto-generated ID and no expiry gets the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
+2. Create a document in `store.carts` via POST without an expiry, and note its generated ID.
+3. Retrieve the document with `show_exp=true` and verify `_exp` is the write time + 10 seconds.

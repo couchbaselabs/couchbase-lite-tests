@@ -268,3 +268,22 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
         self.mark_test_step("Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.")
         await assert_expiry(edge_server, "cart_1", write_window, CARTS_TTL, scope="store", collection="carts")
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_post_no_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step("Create a document in `store.carts` via POST without an expiry, and note its generated ID.")
+        before = datetime.now(UTC)
+        response = await edge_server.add_document_auto_id(
+            {"item": "apple"}, ES_DB_NAME, scope="store", collection="carts"
+        )
+        write_window = (before, datetime.now(UTC))
+        assert "id" in response, f"POST response has no id: {response}"
+        doc_id = response["id"]
+
+        self.mark_test_step(
+            "Retrieve the document with `show_exp=true` and verify `_exp` is the write time + 10 seconds."
+        )
+        await assert_expiry(edge_server, doc_id, write_window, CARTS_TTL, scope="store", collection="carts")
