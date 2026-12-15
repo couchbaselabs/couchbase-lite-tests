@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ from cbltest import CBLPyTest
 from cbltest.api.cbltestclass import CBLTestClass
 from cbltest.api.edgeserver import EdgeServer
 from cbltest.api.error import CblEdgeServerBadResponseError
+from cbltest.asyncfile import read_json_file, write_json_file
 from cbltest.utils import async_retry_assert
 
 SCRIPT_DIR = str(Path(__file__).parent)
@@ -186,3 +188,47 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
             scope="store",
             collection="orders",
         )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_collection_without_ttl(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.menu` having no TTL.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step("Create a document `menu_1` in `store.menu` without an expiry.")
+        await edge_server.put_document_with_id({"item": "soup"}, "menu_1", ES_DB_NAME, scope="store", collection="menu")
+
+        self.mark_test_step("Retrieve `menu_1` with `show_exp=true` and verify it has no `_exp`.")
+        doc = await edge_server.get_document(ES_DB_NAME, "menu_1", scope="store", collection="menu", show_exp=True)
+        assert "_exp" not in doc.body, f"menu_1 has an expiry in a collection with no TTL: {doc.body['_exp']}"
+
+        self.mark_test_step("Wait 25 seconds, past the longest TTL in the database (20 seconds) plus the purge slack.")
+        await asyncio.sleep((ORDERS_TTL + PURGE_SLACK).total_seconds())
+
+        self.mark_test_step("Verify `menu_1` is still present.")
+        await edge_server.get_document(ES_DB_NAME, "menu_1", scope="store", collection="menu")
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_ttl_zero_in_config(self, cblpytest: CBLPyTest, dataset_path: Path, tmp_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 0.")
+        config = await read_json_file(CONFIG_FILE)
+        config["databases"][ES_DB_NAME]["collections"]["store.carts"] = {"ttl": 0}
+        config_path = str(tmp_path / "es_config.json")
+        await write_json_file(config_path, config)
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=config_path)
+
+        self.mark_test_step("Create a document `cart_1` in `store.carts` without an expiry.")
+        await edge_server.put_document_with_id(
+            {"item": "apple"}, "cart_1", ES_DB_NAME, scope="store", collection="carts"
+        )
+
+        self.mark_test_step("Retrieve `cart_1` with `show_exp=true` and verify it has no `_exp`.")
+        doc = await edge_server.get_document(ES_DB_NAME, "cart_1", scope="store", collection="carts", show_exp=True)
+        assert "_exp" not in doc.body, f"cart_1 has an expiry in a collection with TTL 0: {doc.body['_exp']}"
+
+        self.mark_test_step(
+            "Wait 15 seconds, past the 10-second TTL `store.carts` has in the base config plus the purge slack."
+        )
+        await asyncio.sleep((CARTS_TTL + PURGE_SLACK).total_seconds())
+
+        self.mark_test_step("Verify `cart_1` is still present.")
+        await edge_server.get_document(ES_DB_NAME, "cart_1", scope="store", collection="carts")

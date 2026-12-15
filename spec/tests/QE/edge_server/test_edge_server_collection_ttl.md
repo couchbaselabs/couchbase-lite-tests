@@ -31,3 +31,23 @@ Test that collections in one database apply their own TTLs, and each document is
 3. Retrieve both with `show_exp=true` and verify `cart_1` expires at its write time + 10 seconds and `order_1` at its write time + 20 seconds.
 4. Poll for `cart_1` until it returns 404 shortly after its expiry, and verify `order_1` is still present.
 5. Poll for `order_1` until it returns 404 shortly after its expiry.
+
+## test_collection_without_ttl
+
+Test that a document in a collection with no TTL gets no expiry and is not purged, while other collections in the database have TTLs.
+
+1. Start Edge Server on an empty database `db` with `store.menu` having no TTL.
+2. Create a document `menu_1` in `store.menu` without an expiry.
+3. Retrieve `menu_1` with `show_exp=true` and verify it has no `_exp`.
+4. Wait 25 seconds, past the longest TTL in the database (20 seconds) plus the purge slack.
+5. Verify `menu_1` is still present.
+
+## test_ttl_zero_in_config
+
+Test that a collection TTL of 0 in the config is treated as no TTL.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 0.
+2. Create a document `cart_1` in `store.carts` without an expiry.
+3. Retrieve `cart_1` with `show_exp=true` and verify it has no `_exp`.
+4. Wait 15 seconds, past the 10-second TTL `store.carts` has in the base config plus the purge slack.
+5. Verify `cart_1` is still present.
