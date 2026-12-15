@@ -389,6 +389,10 @@ class TestServer(ABC):
             to find the downloaded test server. Otherwise, it should
             use whatever path is appropriate for the output of the build system.
 
+        Args:
+            device_id (str | None): For a test server that connects back to the WebSocket
+                router, the ID it must announce (see websocket_device_ids); None otherwise.
+
         Returns:
             PlatformBridge: The platform bridge for the test server.
         """

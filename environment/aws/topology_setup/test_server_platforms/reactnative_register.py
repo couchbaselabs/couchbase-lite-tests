@@ -1,3 +1,13 @@
+"""
+Registers the React Native test servers (reactnative_android, reactnative_ios).
+
+A React Native test server is an app that dials out. The AndroidBridge or iOSBridge
+installs and launches it with two launch arguments: deviceID ("ws<N>", its position
+among the WebSocket test servers) and wsURL (ws://<host-ip>:8765, the pytest
+WebSocket router). The app connects to the router and retries until the router
+answers. The generic bridges only pass the launch arguments and restart the app.
+"""
+
 import json
 import os
 import shutil
@@ -6,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import click
+import netifaces
 
 from environment.aws.common.io import unzip_directory, zip_directory
 from environment.aws.common.output import header
@@ -31,8 +42,6 @@ APP_BUNDLE_ID = "com.cbltestserver"
 def _host_ws_url() -> str:
     """The URL of the pytest WebSocket router as a device on the host's network sees it:
     the first non-loopback, non-link-local IPv4 address of this machine."""
-    import netifaces
-
     for iface in netifaces.interfaces():
         if iface == "lo" or iface.startswith("lo"):
             continue
@@ -60,11 +69,6 @@ class _ReactNativeTestServerBase(TestServer):
     def product(self) -> str:
         return "couchbase-lite-react-native"
 
-    def _working_dir(self) -> Path:
-        if self._downloaded:
-            return DOWNLOADED_TEST_SERVER_DIR / "reactnative" / self.version
-        return RN_TEST_SERVER_DIR
-
     def _prepare_npm(self) -> None:
         """Pin the cbl-reactnative dependency to the ProGet build for this version.
 
@@ -73,7 +77,7 @@ class _ReactNativeTestServerBase(TestServer):
         (e.g. 1.1.1-3) so that ``npm install`` fetches the correct artifact
         from the ProGet cbl-npm feed.
         """
-        pkg_path = self._working_dir() / "package.json"
+        pkg_path = RN_TEST_SERVER_DIR / "package.json"
         with open(pkg_path) as f:
             pkg = json.load(f)
         pkg["dependencies"]["cbl-reactnative"] = f"npm:@couchbase/couchbase-lite-react-native@{self.version}"
@@ -96,18 +100,18 @@ class ReactNativeAndroidTestServer(_ReactNativeTestServerBase):
         return self.artifact_path("testserver_android.apk")
 
     def build(self) -> None:
+        """Build the release APK; npm install also bundles the datasets (package.json postinstall)."""
         header(f"Building React Native Android test server {self.version}")
-        working = self._working_dir()
         self._prepare_npm()
-        subprocess.run(["npm", "install"], check=True, cwd=working)
-        subprocess.run(["npm", "run", "bundle-datasets"], check=True, cwd=working)
+        subprocess.run(["npm", "install"], check=True, cwd=RN_TEST_SERVER_DIR)
         subprocess.run(
             ["./gradlew", "assembleRelease"],
             check=True,
-            cwd=working / "android",
+            cwd=RN_TEST_SERVER_DIR / "android",
         )
 
     def compress_package(self) -> str:
+        """Copy the release APK into the upload folder as testserver_android.apk."""
         header("Compressing React Native Android test server")
         apk_path = RN_TEST_SERVER_DIR / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
         ZIP_DIR.mkdir(parents=True, exist_ok=True)
@@ -116,9 +120,11 @@ class ReactNativeAndroidTestServer(_ReactNativeTestServerBase):
         return str(dest)
 
     def uncompress_package(self, path: Path) -> None:
+        """Nothing to do: the APK is downloaded as is."""
         click.secho("No uncompressing needed for Android APK", fg="yellow")
 
     def create_bridge(self, **kwargs: Any) -> PlatformBridge:
+        """An AndroidBridge that launches the app with its device ID and the router URL."""
         if self._downloaded:
             apk_path = DOWNLOADED_TEST_SERVER_DIR / self.platform / self.version / "testserver_android.apk"
         else:
@@ -151,83 +157,31 @@ class ReactNativeIOSTestServer(_ReactNativeTestServerBase):
         return self.artifact_path("testserver_ios.zip")
 
     @staticmethod
-    def _ensure_cocoapods() -> str:
-        """Return a path to the `pod` executable, installing CocoaPods if needed.
-
-        Strategy (in order):
-        1. Already on PATH — nothing to do.
-        2. Homebrew is available — `brew install cocoapods` (pre-built bottle,
-           fast, no permission issues).
-        3. Fall back to `gem install` with a user-writable GEM_HOME so the
-           system Ruby gem directory (/Library/Ruby/Gems) is never touched.
-        """
+    def _find_pod() -> str:
+        """The `pod` executable. CocoaPods must already be installed on the build machine."""
         pod = shutil.which("pod")
         if pod:
             return pod
 
-        # Homebrew (standard on Apple Silicon Macs, lives at /opt/homebrew)
-        brew = shutil.which("brew") or "/opt/homebrew/bin/brew"
-        if Path(brew).exists():
-            subprocess.run([brew, "install", "cocoapods"], check=True)
-            pod = shutil.which("pod") or "/opt/homebrew/bin/pod"
-            if Path(pod).exists():
-                return pod
-
-        # Last resort: install into a user-writable GEM_HOME so no sudo is needed
-        gem_home = Path.home() / ".local" / "share" / "gem"
-        gem_bin = gem_home / "bin"
-        gem_home.mkdir(parents=True, exist_ok=True)
-        gem_env = {
-            **os.environ,
-            "GEM_HOME": str(gem_home),
-            "PATH": f"{gem_bin}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-        subprocess.run(
-            ["gem", "install", "cocoapods", "--version", "~> 1.16.2", "--no-document"],
-            check=True,
-            env=gem_env,
+        raise RuntimeError(
+            "CocoaPods (pod) is not installed on this build machine; install it once (brew install cocoapods)"
         )
-        return str(gem_bin / "pod")
 
     @staticmethod
-    def _resolve_node_binary() -> str:
-        """Find the node binary, using npm's location as a reliable fallback.
-
-        On CI machines node is often installed via nvm or Homebrew and is not
-        on the default PATH. npm and node always live in the same bin directory,
-        so if npm was found (npm install succeeded) node is there too.
-        """
+    def _find_node() -> str:
+        """The `node` executable. npm install has just run from this PATH, and npm runs on node, so node is on it."""
         node = shutil.which("node")
         if node:
             return node
 
-        # npm and node share the same bin dir (nvm, Homebrew, etc.)
-        npm = shutil.which("npm")
-        if npm:
-            candidate = Path(npm).parent / "node"
-            if candidate.exists():
-                return str(candidate)
-
-        # nvm-managed installations
-        nvm_dir = Path.home() / ".nvm" / "versions" / "node"
-        if nvm_dir.is_dir():
-            matches = sorted(nvm_dir.glob("*/bin/node"), reverse=True)
-            if matches:
-                return str(matches[0])
-
-        # Homebrew fixed locations
-        for fixed in [Path("/opt/homebrew/bin/node"), Path("/usr/local/bin/node")]:
-            if fixed.exists():
-                return str(fixed)
-
-        raise RuntimeError("node binary not found; ensure Node.js >= 18 is installed")
+        raise RuntimeError("node is not on PATH, although npm install just ran; install Node.js 18 or later")
 
     def build(self) -> None:
+        """Build the release app for a device; npm install also bundles the datasets (package.json postinstall)."""
         header(f"Building React Native iOS test server {self.version}")
-        working = self._working_dir()
+        working = RN_TEST_SERVER_DIR
         self._prepare_npm()
         subprocess.run(["npm", "install"], check=True, cwd=working)
-        subprocess.run(["npm", "run", "bundle-datasets"], check=True, cwd=working)
 
         # React Native's Xcode build phases (including the Hermes Replace
         # script) all resolve node via NODE_BINARY, which .xcode.env sets to
@@ -235,11 +189,11 @@ class ReactNativeIOSTestServer(_ReactNativeTestServerBase):
         # is not on PATH. Writing .xcode.env.local before pod install ensures
         # every subsequent phase — including pod install's node invocations —
         # uses the correct binary.
-        node_binary = self._resolve_node_binary()
+        node_binary = self._find_node()
         xcode_env_local = working / "ios" / ".xcode.env.local"
         xcode_env_local.write_text(f"export NODE_BINARY={node_binary}\n")
 
-        pod_cmd = self._ensure_cocoapods()
+        pod_cmd = self._find_pod()
         subprocess.run([pod_cmd, "install"], check=True, cwd=working / "ios")
 
         # The Xcode "Bundle React Native code and images" phase expects a
@@ -300,6 +254,7 @@ class ReactNativeIOSTestServer(_ReactNativeTestServerBase):
         )
 
     def compress_package(self) -> str:
+        """Zip the release app into the upload folder as testserver_ios.zip."""
         header("Compressing React Native iOS test server")
         app_dir = RN_TEST_SERVER_DIR / "ios" / "build" / "Build" / "Products" / "Release-iphoneos" / "CblTestServer.app"
         ZIP_DIR.mkdir(parents=True, exist_ok=True)
@@ -308,10 +263,12 @@ class ReactNativeIOSTestServer(_ReactNativeTestServerBase):
         return str(zip_path)
 
     def uncompress_package(self, path: Path) -> None:
+        """Unzip the downloaded app next to the zip, then delete the zip."""
         unzip_directory(path, path.parent / "CblTestServer.app")
         path.unlink()
 
     def create_bridge(self, **kwargs: Any) -> PlatformBridge:
+        """An iOSBridge that launches the app with its device ID and the router URL."""
         if self._downloaded:
             app_path = DOWNLOADED_TEST_SERVER_DIR / self.platform / self.version / "CblTestServer.app"
         else:
