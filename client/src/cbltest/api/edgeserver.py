@@ -499,7 +499,12 @@ class EdgeServer:
         scope: str = "",
         collection: str = "",
         revid: str | None = None,
+        show_exp: bool = False,
     ) -> RemoteDocument:
+        """
+        :param show_exp: Ask Edge Server to add the document's expiry to the body as `_exp`.
+            A document with no expiry has no `_exp`.
+        """
         with self.__tracer.start_as_current_span(
             "get_document",
             attributes={
@@ -510,7 +515,12 @@ class EdgeServer:
             },
         ):
             keyspace = self.keyspace_builder(db_name, scope, collection)
-            qp = f"?rev={revid}" if revid else ""
+            params = []
+            if revid:
+                params.append(f"rev={revid}")
+            if show_exp:
+                params.append("show_exp=true")
+            qp = "?" + "&".join(params) if params else ""
             response = await self._send_request("get", f"/{keyspace}/{doc_id}{qp}")
             if not isinstance(response, dict):
                 raise ValueError("Inappropriate response from edge server get /doc (not JSON)")
