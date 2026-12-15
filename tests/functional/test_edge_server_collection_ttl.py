@@ -97,17 +97,37 @@ async def put_timed(
     scope: str = "",
     collection: str = "",
     rev: str | None = None,
+    ttl: int = 0,
+    expires: int = 0,
 ) -> tuple[dict, tuple[datetime, datetime]]:
     """
-    PUT doc_id without an expiry, as a create or, given rev, an update.  Return the response and
-    the times just before and just after the write, which bound the write time Edge Server bases
-    the collection TTL on.
+    PUT doc_id, as a create or, given rev, an update, with the `ttl` and `expires` query
+    parameters when non-zero.  Return the response and the times just before and just after the
+    write, which bound the write time Edge Server bases the expiry on.
     """
     before = datetime.now(UTC)
     response = await edge_server.put_document_with_id(
-        body, doc_id, ES_DB_NAME, scope=scope, collection=collection, rev=rev
+        body, doc_id, ES_DB_NAME, scope=scope, collection=collection, rev=rev, ttl=ttl, expires=expires
     )
     return response, (before, datetime.now(UTC))
+
+
+def assert_expiry_value(
+    value: Any,
+    write_window: tuple[datetime, datetime],
+    duration: timedelta,
+    label: str,
+) -> datetime:
+    """
+    Assert an expiry value, such as `_exp` or a write response's `expires`, is the write time +
+    duration, where the write happened within write_window (before, after), and return it.
+    """
+    expiry = parse_expiry(value)
+    before, after = write_window
+    earliest = before + duration - EXPIRY_SLACK
+    latest = after + duration + EXPIRY_SLACK
+    assert earliest <= expiry <= latest, f"{label} {expiry} is not between {earliest} and {latest}"
+    return expiry
 
 
 async def assert_expiry(
@@ -125,12 +145,7 @@ async def assert_expiry(
     """
     doc = await edge_server.get_document(ES_DB_NAME, doc_id, scope=scope, collection=collection, show_exp=True)
     assert "_exp" in doc.body, f"{doc_id} has no _exp: {doc.body}"
-    expiry = parse_expiry(doc.body["_exp"])
-    before, after = write_window
-    earliest = before + ttl - EXPIRY_SLACK
-    latest = after + ttl + EXPIRY_SLACK
-    assert earliest <= expiry <= latest, f"{doc_id} _exp {expiry} is not between {earliest} and {latest}"
-    return expiry
+    return assert_expiry_value(doc.body["_exp"], write_window, ttl, f"{doc_id} _exp")
 
 
 @pytest.mark.min_edge_servers(1)
@@ -358,6 +373,35 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await edge_server.get_document(ES_DB_NAME, "order_1", scope="store", collection="orders")
 
         self.mark_test_step("Poll for `order_1` until it returns 404 shortly after its new expiry.")
+        await wait_for_document_purged(
+            edge_server,
+            "order_1",
+            expiry - datetime.now(UTC) + PURGE_SLACK,
+            scope="store",
+            collection="orders",
+        )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_ttl_param_shorter(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
+        edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
+
+        self.mark_test_step(
+            "Create a document `order_1` in `store.orders` with `?ttl=5` "
+            "and verify the response's `expires` is the write time + 5 seconds."
+        )
+        response, write_window = await put_timed(
+            edge_server, {"item": "pear"}, "order_1", scope="store", collection="orders", ttl=5
+        )
+        assert "expires" in response, f"PUT with ?ttl=5 returned no expires field: {response}"
+        assert_expiry_value(response["expires"], write_window, timedelta(seconds=5), "order_1 expires")
+
+        self.mark_test_step("Retrieve `order_1` with `show_exp=true` and verify `_exp` is the write time + 5 seconds.")
+        expiry = await assert_expiry(
+            edge_server, "order_1", write_window, timedelta(seconds=5), scope="store", collection="orders"
+        )
+
+        self.mark_test_step("Poll for `order_1` until it returns 404 shortly after its expiry.")
         await wait_for_document_purged(
             edge_server,
             "order_1",

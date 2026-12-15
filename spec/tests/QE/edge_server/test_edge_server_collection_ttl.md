@@ -85,3 +85,12 @@ Test that updating a document with an unchanged body still resets its expiry to 
 4. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the update time + 20 seconds.
 5. Wait until 5 seconds past the original expiry and verify `order_1` is still present.
 6. Poll for `order_1` until it returns 404 shortly after its new expiry.
+
+## test_ttl_param_shorter
+
+Test that a `ttl` query parameter shorter than the collection TTL is applied as given.
+
+1. Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.
+2. Create a document `order_1` in `store.orders` with `?ttl=5` and verify the response's `expires` is the write time + 5 seconds.
+3. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the write time + 5 seconds.
+4. Poll for `order_1` until it returns 404 shortly after its expiry.
