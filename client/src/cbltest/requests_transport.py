@@ -122,7 +122,7 @@ class _RequestWebSocketTransport(RequestTransport):
 
         await self.__ws_router.ensure_connected(self.__url)
 
-        future = self.__ws_router.register(message_no)
+        future = self.__ws_router.register(message_no, self.__url)
         ws_conn = self.__ws_router.get_websocket_for_write(self.__url)
         await ws_conn.send_str(json.dumps(data))
         try:

@@ -46,7 +46,9 @@ class WebSocketRouter:
     def __init__(self, server_urls: list[str]) -> None:
         self.__app = web.Application()
         self.__app.router.add_get("/", self._websocket_handler)
-        self.__pending: dict[int, Future] = {}
+        # Each in-flight request with the URL of the test server it was sent to
+        self.__pending: dict[int, tuple[str, Future]] = {}
+        self.__close_tasks: set[asyncio.Future[None]] = set()
         self.__server_urls = server_urls
         self.__conn_sem = Semaphore(0)
         self.__connections: dict[str, web.WebSocketResponse] = {}
@@ -175,7 +177,7 @@ class WebSocketRouter:
         if self.__runner:
             await self.__runner.cleanup()
 
-        for fut in self.__pending.values():
+        for _, fut in self.__pending.values():
             if not fut.done():
                 fut.set_exception(RuntimeError("WebSocket router stopped before response received"))
 
@@ -219,7 +221,7 @@ class WebSocketRouter:
                 data = cast(dict, json.loads(msg.data))
                 ts_id = data.get("ts_id")
                 if ts_id is not None and ts_id in self.__pending:
-                    future = self.__pending.pop(ts_id)
+                    _, future = self.__pending.pop(ts_id)
                     if not future.done():
                         future.set_result(data)
                 else:
@@ -269,19 +271,23 @@ class WebSocketRouter:
         self._fail_pending_futures(url)
 
         if ws is not None and not ws.closed:
-            asyncio.ensure_future(self._close_quietly(ws))
+            # Keep a reference until the close finishes, so the task is not garbage collected
+            task = asyncio.ensure_future(self._close_quietly(ws))
+            self.__close_tasks.add(task)
+            task.add_done_callback(self.__close_tasks.discard)
 
-    def register(self, ts_id: int) -> Future[dict]:
+    def register(self, ts_id: int, url: str) -> Future[dict]:
         future: Future[dict] = Future()
-        self.__pending[ts_id] = future
+        self.__pending[ts_id] = (url, future)
         return future
 
     def _fail_pending_futures(self, url: str) -> None:
-        pending_ids = list(self.__pending.keys())
+        """Fail the in-flight requests to *url*, whose connection was lost."""
+        pending_ids = [ts_id for ts_id, (pending_url, _) in self.__pending.items() if pending_url == url]
         if pending_ids:
-            cbl_warning(f"Failing {len(pending_ids)} in-flight request(s) for {url}")
+            cbl_warning(f"Failing {len(pending_ids)} in-flight request(s) to {url}")
         for ts_id in pending_ids:
-            fut = self.__pending.pop(ts_id)
+            _, fut = self.__pending.pop(ts_id)
             if not fut.done():
                 fut.set_exception(ConnectionError(f"WebSocket connection to {url} lost while waiting for response"))
 

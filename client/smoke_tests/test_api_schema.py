@@ -85,7 +85,7 @@ async def _send_ws(factory: RequestFactory, url: str, request: requests.Prepared
 
     router = factory.ws_router
     start = time.monotonic()
-    future = router.register(message_id)
+    future = router.register(message_id, url)
     await router.get_websocket_for_write(url).send_str(json.dumps(message))
     try:
         payload = await asyncio.wait_for(future, timeout=120)
