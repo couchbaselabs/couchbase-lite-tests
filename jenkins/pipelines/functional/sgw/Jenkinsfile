@@ -17,7 +17,7 @@ pipeline {
     }
     stages {
         stage('Init') {
-            agent any
+            agent { label 'sgw-functional' }
             steps {
                 script {
                     def versions = load 'jenkins/pipelines/shared/productVersions.groovy'
