@@ -118,3 +118,21 @@ Test that an `expires` query parameter later than the collection TTL is capped a
 1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
 2. Create a document `cart_1` in `store.carts` with `?expires` set to 1 hour from now and verify the response's `expires` is the write time + 10 seconds.
 3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+
+## test_exp_capped
+
+Test that `_exp` in the body later than the collection TTL is capped at the collection TTL.
+
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.
+2. Create a document `cart_1` in `store.carts` with `_exp` set to a Unix timestamp 1 hour from now, and verify the response's `expires` is the write time + 10 seconds.
+3. Retrieve `cart_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+
+## test_query_param_beats_exp
+
+Test that a `ttl` or `expires` query parameter overrides `_exp` in the body.
+
+1. Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.
+2. Create a document `order_1` in `store.orders` with `?ttl=10` and `_exp: 5` in the body, and verify the response's `expires` is the write time + 10 seconds.
+3. Retrieve `order_1` with `show_exp=true` and verify `_exp` is the write time + 10 seconds.
+4. Create a document `order_2` in `store.orders` with `?expires` set to 10 seconds from now and `_exp: 5` in the body, and verify the response's `expires` is the `expires` time.
+5. Retrieve `order_2` with `show_exp=true` and verify `_exp` is the `expires` time.
