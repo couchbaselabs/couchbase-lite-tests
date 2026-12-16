@@ -33,6 +33,8 @@ class CouchbaseLiteFeature(Enum):
     CUSTOM_CONFLICT_RESOLVER = "custom conflict resolver"
     # Only the CBL C test server implements it.
     PROPERTY_ENCRYPTION = "property encryption"
+    # Edge Server reads them only from a WebSocket subprotocol, which only CBL JS sends. The others send a cookie.
+    EDGE_SERVER_SESSIONS = "Edge Server one-time sessions"
 
 
 class TestServer:
@@ -95,6 +97,8 @@ class TestServer:
                 return variant != ServerVariant.REACT_NATIVE
             case CouchbaseLiteFeature.PROPERTY_ENCRYPTION:
                 return variant == ServerVariant.C
+            case CouchbaseLiteFeature.EDGE_SERVER_SESSIONS:
+                return variant == ServerVariant.JS
             case _:
                 assert_never(feature)
 
