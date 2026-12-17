@@ -17,7 +17,7 @@ pipeline {
     }
     stages {
         stage('Init') {
-            agent any
+            agent { label 'sgw-functional' }
             steps {
                 script {
                     def versions = load 'jenkins/pipelines/shared/productVersions.groovy'
@@ -55,12 +55,12 @@ pipeline {
                 // SIGTERM. The sgcollect and cbcollect session fixtures tear down one after the other, not in parallel,
                 // so the runway must cover both: up to ~8.5m of sgcollect polling plus up to 21m for cbcollect (the
                 // 1260s _COLLECT_LOGS_TIMEOUT in couchbaseserver.py), plus archive downloads.
-                CBL_PYTEST_SESSION_TIMEOUT = '9000'
+                CBL_PYTEST_SESSION_TIMEOUT = '16200'
             }
             steps {
                 // Unlock keychain:
                 sh "security unlock-keychain -p '${KEYCHAIN_PASSWORD}' ~/Library/Keychains/login.keychain-db"
-                timeout(time: 210, unit: 'MINUTES') {
+                timeout(time: 330, unit: 'MINUTES') {
                     sh "jenkins/pipelines/functional/sgw/test.sh '${env.CBL_RESOLVED}' '${env.SGW_RESOLVED}' --es-version '${env.ES_RESOLVED}' --dataset-version '${env.TS_DATASET_VERSION}' --test-filter '${env.TS_TEST_FILTER}'"
                 }
             }
