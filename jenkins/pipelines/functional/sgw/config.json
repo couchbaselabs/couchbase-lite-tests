@@ -1,7 +1,7 @@
 {
 	"$schema": "https://packages.couchbase.com/couchbase-lite/testserver.schema.json",
 	"greenboard": {
-		"hostname": "10.100.150.106",
+		"hostname": "172.23.104.22",
 		"username": "writer",
 		"password": "couchbase2"
 	}
