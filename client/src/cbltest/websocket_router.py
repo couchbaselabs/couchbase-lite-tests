@@ -3,7 +3,7 @@ import json
 import re
 import socket
 import time
-from asyncio import Future, Semaphore, wait_for
+from asyncio import Future, wait_for
 from contextlib import AsyncExitStack
 from logging import FileHandler, Formatter, getLogger
 from pathlib import Path
@@ -56,7 +56,6 @@ class WebSocketRouter:
         self.__pending: dict[int, tuple[str, Future]] = {}
         self.__close_tasks: set[asyncio.Future[None]] = set()
         self.__server_urls = server_urls
-        self.__conn_sem = Semaphore(0)
         self.__connections: dict[str, web.WebSocketResponse] = {}
         self.__runner = web.AppRunner(self.__app)
         self.__stopping = False
@@ -138,7 +137,7 @@ class WebSocketRouter:
 
                 t0 = time.monotonic()
                 try:
-                    await self._wait_for_connection(timeout)
+                    await self._wait_for_connection(url, timeout)
                 except TimeoutError:
                     cbl_error(f"No connection from {url} after {time.monotonic() - t0:.1f}s (limit {timeout}s)")
                     raise
@@ -147,8 +146,13 @@ class WebSocketRouter:
             await self.stop()
             raise
 
-    async def _wait_for_connection(self, timeout: float) -> None:
-        """Acquire the connection semaphore, logging a heartbeat every 10 s."""
+    async def _wait_for_connection(self, url: str, timeout: float) -> None:
+        """Wait until the test server at *url* has connected, logging a heartbeat every 10 s.
+
+        Each URL has its own event, so a test server that connects twice (an app can retry
+        twice after one failed dial) cannot stand in for one that has not connected yet.
+        """
+        event = self.__connected_events[url]
         deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
@@ -156,13 +160,12 @@ class WebSocketRouter:
                 raise TimeoutError
             chunk = min(10.0, remaining)
             try:
-                await wait_for(self.__conn_sem.acquire(), timeout=chunk)
+                await wait_for(event.wait(), timeout=chunk)
                 return
             except TimeoutError:
                 elapsed = timeout - (deadline - time.monotonic())
                 cbl_info(
-                    f"Still waiting for test server to connect ({elapsed:.0f}s elapsed, "
-                    f"{timeout - elapsed:.0f}s remaining)"
+                    f"Still waiting for {url} to connect ({elapsed:.0f}s elapsed, {timeout - elapsed:.0f}s remaining)"
                 )
 
     async def stop(self) -> None:
@@ -239,7 +242,6 @@ class WebSocketRouter:
                             current_url = self.__server_urls[url_index]
                             self.__connections[current_url] = ws
                             self.__connected_events[current_url].set()
-                            self.__conn_sem.release()
                         except (ValueError, IndexError):
                             cbl_error(f"Unknown or invalid device ID received: {device}")
                             await ws.close(message=b"Unknown or invalid device ID")
