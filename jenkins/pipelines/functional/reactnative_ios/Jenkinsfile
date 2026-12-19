@@ -1,4 +1,4 @@
-// Functional tests for Couchbase Lite React Native on an iPhone in the U.S. lab.
+// Functional tests for Couchbase Lite React Native on an iPhone.
 def IOS_NODE = 'mob-e2e-iphone-03'
 def MAIL_TO = 'jayant.dhingra@couchbase.com,pasin@couchbase.com,sanjivani.patra@couchbase.com,barkha.goyal@couchbase.com'
 
