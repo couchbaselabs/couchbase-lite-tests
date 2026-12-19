@@ -78,14 +78,15 @@ async def _send_ws(factory: RequestFactory, url: str, request: requests.Prepared
     message = {
         **(json.loads(request.body) if request.body else {}),
         "ts_id": message_id,
-        "ts_command": urlsplit(request.url).path,
+        # The test server URL can have a path of its own (ws://localhost:8765/ws0 for React Native)
+        "ts_command": "/" + urlsplit(request.url or "").path.removeprefix(urlsplit(url).path).lstrip("/"),
         "ts_clientID": str(factory.uuid),
         "ts_apiVersion": factory.version,
     }
 
     router = factory.ws_router
     start = time.monotonic()
-    future = router.register(message_id)
+    future = router.register(message_id, url)
     await router.get_websocket_for_write(url).send_str(json.dumps(message))
     try:
         payload = await asyncio.wait_for(future, timeout=120)

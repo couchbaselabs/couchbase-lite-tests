@@ -14,7 +14,7 @@ from cbltest.httpclient import AsyncHTTPClient
 from cbltest.logging import cbl_trace, cbl_warning
 from cbltest.request_types import GetRootRequest, TestServerRequest, TestServerResponse
 from cbltest.responses import _response_registry, unwrap_ws_payload
-from cbltest.websocket_router import WebSocketRouter
+from cbltest.websocket_router import WebSocketRouter, is_native_ws_url
 
 
 class RequestTransport(ABC):
@@ -100,6 +100,7 @@ class _RequestWebSocketTransport(RequestTransport):
     def __init__(self, url: str, ws_router: WebSocketRouter) -> None:
         self.__url = url
         self.__ws_router = ws_router
+        self.__is_native_ws = is_native_ws_url(url)
 
     async def send(self, request: TestServerRequest, message_no: int) -> TestServerResponse:
         if request.payload is not None:
@@ -119,13 +120,21 @@ class _RequestWebSocketTransport(RequestTransport):
         if CBLPyTestGlobal.running_test_name is not None:
             data["ts_testName"] = CBLPyTestGlobal.running_test_name
 
-        future = self.__ws_router.register(message_no)
+        if self.__is_native_ws:
+            # A test server that dials the router reconnects after a drop; a JS page never does
+            await self.__ws_router.ensure_connected(self.__url)
+
+        future = self.__ws_router.register(message_no, self.__url)
         ws_conn = self.__ws_router.get_websocket_for_write(self.__url)
         await ws_conn.send_str(json.dumps(data))
         try:
             resp = await wait_for(future, timeout=120)
         except TimeoutError:
             self.__ws_router.unregister(message_no)
+            if self.__is_native_ws:
+                # A native WebSocket test server (ws:// URL, e.g. React Native) that misses
+                # a response is dropped, so it reconnects before the next request.
+                self.__ws_router.begin_reconnect(self.__url)
             raise CblTimeoutError(f"No response to {data['ts_command']} from {self.__url} after 120 seconds") from None
 
         resp_version = cast(int, resp.get("ts_apiVersion", 0))

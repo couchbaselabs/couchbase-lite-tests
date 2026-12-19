@@ -3,6 +3,10 @@
 // Alembic's latest_tested API does not already list as tested. Each run uses the latest
 // Sync Gateway release.
 
+// React Native is not triggered yet. Its two pipelines (functional/reactnative_android and
+// functional/reactnative_ios) share the couchbase-lite-react-native product, and the
+// "already triggered" record (shared/triggerRecord.groovy) is kept per product, so the second
+// would always be skipped; they also take no TS_DATASET_VERSION. Start them by hand until then.
 def PLATFORMS = ['c', 'android', 'java', 'ios', 'dotnet', 'javascript']
 
 def progetProductFor(String platform) {

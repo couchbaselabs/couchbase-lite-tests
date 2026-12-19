@@ -4,13 +4,14 @@
 
 You maintain the pipelines that run `tests/functional`. Each CBL platform pipeline (Jenkins job
 `functional-e2e-<platform>`) replaced a former `dev_e2e`/`QE` pair; `../main/cbl/` starts it daily for
-the latest build of every CBL train. `sgw/` and `es/` select the same suite by product instead of
-by CBL platform.
+the latest build of every CBL train. The exceptions are the two React Native pipelines: they are new,
+and `../main/cbl/` does not start them yet (still incomplete: see the comment above its `PLATFORMS`).
+`sgw/` and `es/` select the same suite by product instead of by CBL platform.
 
 ## Scope
 
 You own all code under `jenkins/pipelines/functional/`:
-- CBL platforms: `android/`, `c/`, `dotnet/`, `ios/`, `java/` (`desktop/` + `webservice/`), `javascript/`
+- CBL platforms: `android/`, `c/`, `dotnet/`, `ios/`, `java/` (`desktop/` + `webservice/`), `javascript/`, `reactnative_android/`, `reactnative_ios/`
 - `sgw/` — every test marked `min_sync_gateways`, on a multi-SGW topology (5 SGWs over 3 CBS
   clusters, a load balancer, and a `c_macos` test server). Triggered by `../main/sgw/`. Skips
   `test_replication_xdcr.py` (CBL-8686) and collects sgcollect/cbcollect on failure.
@@ -31,7 +32,7 @@ versions are optional, and an empty one means their latest release:
 
 | Pipeline | Under test (required) | Optional |
 |---|---|---|
-| CBL platforms (`android/`, `c/`, `dotnet/`, `ios/`, `java/`, `javascript/`) | `CBL_VERSION` | `SGW_VERSION`, `ES_VERSION` |
+| CBL platforms (`android/`, `c/`, `dotnet/`, `ios/`, `java/`, `javascript/`, `reactnative_android/`, `reactnative_ios/`) | `CBL_VERSION` | `SGW_VERSION`, `ES_VERSION` |
 | `sgw/` | `SGW_VERSION` | `CBL_VERSION` (CBL C; empty: the latest release of the SGW's major version), `ES_VERSION` |
 | `es/` | `ES_VERSION` | `SGW_VERSION`, and `CBL_VERSION` for its CBL-JS test server (empty: latest GA release) |
 
@@ -47,12 +48,14 @@ PowerShell) and `setup_test.py --es-version`.
 Datasets: CBL platforms, `sgw/` and `multiplatform` take an explicit `TS_DATASET_VERSION` (`4.0` or
 `3.2`), and fail at Init when their CBL cannot open it (`shared/cblDatasetCompatibility.groovy`: CBL 3.x
 needs 3.2, CBL 4.x can use either). The daily triggers pass the dataset of the CBL major version. CBL JS
-(`javascript/`) and `es/` always use 3.2, so they have no dataset parameter.
+(`javascript/`), React Native (`reactnative_android/`, `reactnative_ios/`, which bundle the CBL JS
+datasets) and `es/` always use 3.2, so they have no dataset parameter.
 
 The CBL platform pipelines also share:
 
-- **Parameters:** besides the versions, `TS_DATASET_VERSION` (not on `javascript/`), `TS_TEST_FILTER`
-  (pytest `-k`; disables result upload), `RUN_PREBUILD`, plus `RUN_*` checkboxes on multi-target pipelines.
+- **Parameters:** besides the versions, `TS_DATASET_VERSION` (not on `javascript/` or the React Native
+  pipelines), `TS_TEST_FILTER` (pytest `-k`; disables result upload), `RUN_PREBUILD`, plus `RUN_*`
+  checkboxes on multi-target pipelines.
 - **Test selection:** `-m min_test_servers` on `tests/functional` (`sgw/`: `-m min_sync_gateways`;
   `es/`: `-m min_edge_servers`). Tests whose other `min_*`
   markers the topology can't satisfy are skipped by the `required_topology` plugin.
@@ -66,8 +69,9 @@ The CBL platform pipelines also share:
 
 ## CBL Backend (`cbl_topology_backend.json`)
 
-Every CBL platform topology (`android/`, `c/`, `dotnet/`, `ios/`, `java/`, `javascript/`) declares only
-its test server(s) and includes `cbl_topology_backend.json`, which is sized so every `tests/functional`
+Every CBL platform topology (`android/`, `c/`, `dotnet/`, `ios/`, `java/`, `javascript/`,
+`reactnative_android/`, `reactnative_ios/`) declares only its test server(s) and includes
+`cbl_topology_backend.json`, which is sized so every `tests/functional`
 test marked `min_test_servers` can run. `sgw/` and `es/` do not use it: they select tests by a
 different marker and keep their own topologies.
 
