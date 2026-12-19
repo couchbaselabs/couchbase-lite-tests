@@ -41,7 +41,16 @@ APP_BUNDLE_ID = "com.cbltestserver"
 
 def _host_ws_url() -> str:
     """The URL of the pytest WebSocket router as a device on the host's network sees it:
-    the first non-loopback, non-link-local IPv4 address of this machine."""
+    the first non-loopback, non-link-local IPv4 address of this machine.
+
+    This takes the first such interface that netifaces lists, which is the LAN address on
+    the lab hosts today. If a Docker bridge (docker0, br-*), a VPN or other tunnel (utun*,
+    tun*, wg*) or a second network card comes first, the device gets an address it cannot
+    reach: the app never connects, and the router gives up with "No connection from
+    ws://localhost:8765/ws<N>". If that starts happening, compare the address logged here
+    with the host's LAN address, and pick the interface that holds the default route
+    (netifaces.gateways()) instead.
+    """
     for iface in netifaces.interfaces():
         if iface == "lo" or iface.startswith("lo"):
             continue
@@ -49,7 +58,9 @@ def _host_ws_url() -> str:
         if netifaces.AF_INET in addrs:
             ip = addrs[netifaces.AF_INET][0].get("addr", "")
             if ip and not ip.startswith("169.254") and not ip.startswith("127."):
-                return f"ws://{ip}:{REACT_NATIVE_ROUTER_PORT}"
+                url = f"ws://{ip}:{REACT_NATIVE_ROUTER_PORT}"
+                click.echo(f"React Native devices will dial the WebSocket router at {url} (interface {iface})")
+                return url
 
     raise RuntimeError("Cannot determine a host IP address that the test device can reach")
 
