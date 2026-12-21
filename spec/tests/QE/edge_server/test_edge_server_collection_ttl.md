@@ -38,16 +38,12 @@ Test that a document in a collection with no TTL gets no expiry and is not purge
 
 1. Start Edge Server on an empty database `db` with `store.menu` having no TTL.
 2. Create a document `menu_1` in `store.menu` without an expiry.
-3. Retrieve `menu_1` with `show_exp=true` and verify it has no `_exp`.
+3. Retrieve `menu_1` with `show_exp=true` and verify `_exp` is 0 (no expiry).
 4. Wait 25 seconds, past the longest TTL in the database (20 seconds) plus the purge slack.
 5. Verify `menu_1` is still present.
 
 ## test_ttl_zero_in_config
 
-Test that a collection TTL of 0 in the config is treated as no TTL.
+Test that a collection TTL of 0 in the config is rejected: a collection with no TTL leaves out the `ttl` key, and a TTL must be in the range 2-1000000000000 seconds.
 
-1. Start Edge Server on an empty database `db` with `store.carts` TTL of 0.
-2. Create a document `cart_1` in `store.carts` without an expiry.
-3. Retrieve `cart_1` with `show_exp=true` and verify it has no `_exp`.
-4. Wait 15 seconds, past the 10-second TTL `store.carts` has in the base config plus the purge slack.
-5. Verify `cart_1` is still present.
+1. Start Edge Server on an empty database `db` with `store.carts` TTL of 0, and verify it fails to start with an error that `ttl` must be in the range 2-1000000000000.
