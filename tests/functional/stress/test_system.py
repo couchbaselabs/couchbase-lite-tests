@@ -21,7 +21,7 @@ from cbltest.utils import async_retry_assert
 
 # The functional suite's Edge Server configs, one folder up.
 EDGE_SERVER_CONFIG_DIR = Path(__file__).parents[1] / "edge_server_config"
-TOTAL_TEST_TIME = timedelta(minutes=360)
+TOTAL_TEST_TIME = timedelta(minutes=60)
 
 
 def _doc_body(doc_id: str) -> dict[str, Any]:
@@ -51,7 +51,6 @@ async def _wait_for_edge_server_to_match(
 @pytest.mark.min_edge_servers(1)
 @pytest.mark.min_sync_gateways(1)
 @pytest.mark.min_couchbase_servers(1)
-@pytest.mark.skip("These tests are marked for 6 hours each and flake as is - see CBL-8867")
 class TestSystem(CBLTestClass):
     async def _setup_system_test(
         self, cblpytest: CBLPyTest, tmp_path: Path
@@ -316,6 +315,7 @@ class TestSystem(CBLTestClass):
                         )
                         es_since = tombstones[doc_id]["seq"]
             doc_counter += 1
+            await asyncio.sleep(random.uniform(1, 5))
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_system_multi_client_concurrent(
@@ -468,8 +468,7 @@ class TestSystem(CBLTestClass):
 
         async def chaos_controller() -> None:
             while datetime.now(UTC) < end_time:
-                # Random quiet period of 5–20 minutes between chaos events.
-                await asyncio.sleep(random.uniform(300, 1200))
+                await asyncio.sleep(random.uniform(120, 240))
                 if datetime.now(UTC) >= end_time:
                     break
 
@@ -608,7 +607,9 @@ class TestSystem(CBLTestClass):
                     self.mark_test_step(f"[Client {client_id}] Updating {doc_id} on Edge Server.")
                     updated_body = _updated_doc_body(doc_id)
                     written.append(updated_body)
-                    updated_doc = await edge_server.put_document_with_id(updated_body, doc_id, es_db_name, rev=rev_id)
+                    updated_doc = await edge_server.put_document_with_id(
+                        dict(updated_body), doc_id, es_db_name, rev=rev_id
+                    )
                     assert updated_doc is not None, f"[Client {client_id}] Failed to update {doc_id} via Edge Server"
                     self.mark_test_step(f"[Client {client_id}] Verifying {doc_id} update on Sync Gateway.")
                     sg_doc = await sync_gateway.wait_for_document_body(sg_db_name, doc_id, {"changed": "yes"})
