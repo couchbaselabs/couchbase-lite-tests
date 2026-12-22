@@ -1,5 +1,6 @@
 // Functional tests for Couchbase Lite React Native on an iPhone.
-def IOS_NODE = 'mob-e2e-iphone-03'
+// The iOS pipelines share this agent label.
+def IOS_LABEL = 'cbl-functional-ios'
 def MAIL_TO = 'jayant.dhingra@couchbase.com,pasin@couchbase.com,sanjivani.patra@couchbase.com,barkha.goyal@couchbase.com'
 
 pipeline {
@@ -45,11 +46,11 @@ pipeline {
             }
         }
         stage('React Native iOS') {
-            agent { label IOS_NODE }
+            agent { label IOS_LABEL }
             options {
-                // Every job sharing this iPhone locks on the node name; without it a
+                // Every job sharing this label locks on it; without it a
                 // concurrent build would install over this run's test server.
-                lock(IOS_NODE)
+                lock(IOS_LABEL)
             }
             environment {
                 KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
