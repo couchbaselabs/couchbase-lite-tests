@@ -24,7 +24,7 @@ client/
     │
     ├── requests.py               # RequestFactory, TestServerRequestType, @register_request / @register_body
     ├── request_types.py          # Base request type classes
-    ├── requests_transport.py     # HTTP transport
+    ├── requests_transport.py     # HTTP and WebSocket transports
     ├── responses.py              # TestServerResponse + response registry
     ├── response_types.py         # Response type definitions
     │
@@ -39,7 +39,7 @@ client/
     ├── httplog.py                # HTTP request/response logging (get_next_writer)
     ├── shell2http.py             # Shell2HttpClient: sidecar calls with a host-side timeout, logged to http_log/
     ├── greenboarduploader.py     # Upload test results to Greenboard
-    ├── websocket_router.py       # WebSocket routing (used by JS server)
+    ├── websocket_router.py       # WebSocket routing (JS and React Native servers; RN dials in on fixed port 8765 and reconnects)
     ├── utils.py                  # General utilities
     │
     ├── api/                      # Public interface for test authors
@@ -94,7 +94,7 @@ cblpytest = await CBLPyTest.create(parsed_config, ...)
 ```
 
 Takes an already-parsed `ParsedConfig` (the `cblpytest` pytest fixture parses the `--config` JSON once in `pytest_configure` and stashes it on `pytest.Config`; see `plugins/cblpytest_fixture.py`). It:
-1. Creates a `RequestFactory` (HTTP transport)
+1. Creates a `RequestFactory` (HTTP or WebSocket transport)
 2. Creates `TestServer[]` and `EdgeServer[]`, and groups `SyncGateway[]`/`CouchbaseServer[]` into `CouchbaseCluster[]` (via the internal `_ClusterBuilder`, keyed by each node's `cluster_index` in the config)
 3. Resolves the API version — queries every test server, requires consensus
 4. Starts a session on each test server
@@ -186,7 +186,7 @@ cd client/smoke_tests && uv run pytest -x -v --config config_in.json
 |---|---|---|
 | API contract | [spec/api/api.yaml](../spec/api/api.yaml) | Defines what test servers implement |
 | Test suites | [tests/functional/](../tests/functional/), [tests/upgrade_sgw/](../tests/upgrade_sgw/) | Consume this framework |
-| Platform servers | [servers/](../servers/) (c, dotnet, ios, jak, javascript) | Implement the API this calls |
+| Platform servers | [servers/](../servers/) (c, dotnet, ios, jak, javascript, reactnative) | Implement the API this calls |
 | Infrastructure | [environment/](../environment/) (aws, docker) | Deploys the test environment |
 | CI | [jenkins/pipelines/](../jenkins/pipelines/) | Drives tests using this framework |
 | Config schema | `https://packages.couchbase.com/couchbase-lite/testserver.schema.json` | Validates config files |

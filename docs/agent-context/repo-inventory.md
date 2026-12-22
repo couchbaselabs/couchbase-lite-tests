@@ -7,7 +7,7 @@
 | Root orchestration scripts and tests | Python | `uv`, `pytest`, `ruff`, `ty`, `pre-commit` |
 | `client/` framework | Python | `hatchling`, `pytest`, pytest plugin entry points |
 | `environment/LogSlurp` | C# | `.sln` project + Dockerfile |
-| `servers/` | C, C#, Swift/iOS, JVM/Kotlin, JavaScript | platform-specific build scripts |
+| `servers/` | C, C#, Swift/iOS, JVM/Kotlin, JavaScript, React Native | platform-specific build scripts |
 | CI | YAML + Python helpers | GitHub Actions + Jenkins |
 
 ## Key Directories

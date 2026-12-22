@@ -38,9 +38,14 @@ from environment.aws.lb_setup.setup_load_balancers import main as lb_main
 from environment.aws.logslurp_setup.setup_logslurp import main as logslurp_main
 from environment.aws.server_setup.setup_server import main as server_main
 from environment.aws.sgw_setup.setup_sgw import main as sgw_main
-from environment.aws.topology_setup.setup_topology import TopologyConfig
+from environment.aws.topology_setup.setup_topology import (
+    TopologyConfig,
+    connects_back_natively,
+    connects_back_over_websocket,
+    websocket_device_ids,
+)
 from environment.aws.topology_setup.setup_topology import main as topology_main
-from environment.aws.topology_setup.test_server import listen_port
+from environment.aws.topology_setup.test_server import REACT_NATIVE_ROUTER_PORT, listen_port
 
 
 class TopologyParamType(click.ParamType):
@@ -178,16 +183,22 @@ def write_config(in_config_file: str, topology: TopologyConfig, output: IO[str])
 
         if len(topology.test_servers) > 0:
             test_servers = []
-            for ts in topology.test_servers:
-                ts_definition = {
-                    "url": f"http://{ts.ip_address}:{listen_port(ts.platform)}",
-                }
+            device_ids = websocket_device_ids([ts.platform for ts in topology.test_servers])
+            for ts, device_id in zip(topology.test_servers, device_ids, strict=True):
+                if connects_back_natively(ts.platform):
+                    # The app connects back to the pytest WebSocket router on a fixed port, so
+                    # the URL only identifies the server: it carries the device ID that the
+                    # app announces when it connects.
+                    url = f"ws://localhost:{REACT_NATIVE_ROUTER_PORT}/{device_id}"
+                else:
+                    url = f"http://{ts.ip_address}:{listen_port(ts.platform)}"
+
+                ts_definition = {"url": url}
+                if connects_back_over_websocket(ts.platform):
+                    ts_definition["transport"] = "ws"
 
                 if ts.dataset_version:
                     ts_definition["dataset_version"] = ts.dataset_version
-
-                if ts.platform == "js":
-                    ts_definition["transport"] = "ws"
 
                 test_servers.append(ts_definition)
 

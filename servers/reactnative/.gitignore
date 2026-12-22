@@ -45,6 +45,7 @@ local.properties
 *.jsbundle
 android/app/src/main/assets/
 src/datasetBundle.ts
+compressed/
 
 # CocoaPods
 ios/Pods/

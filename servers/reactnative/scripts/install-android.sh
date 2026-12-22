@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Install the release APK on a connected Android device/emulator and launch it.
+# Install the release APK on a connected Android device and launch it.
 # Launch arguments are passed as intent extras so the app auto-connects.
 #
-# Usage: ./scripts/install-android.sh [device_id] [ws_url]
-#   device_id: Device ID for WebSocket registration (default: ws0)
-#   ws_url:    WebSocket server URL (default: ws://10.0.2.2:8765)
+# Usage: ./scripts/install-android.sh <device_id> <ws_url>
+#   device_id: Device ID for WebSocket registration (e.g. ws0)
+#   ws_url:    WebSocket router URL (ws://<host-ip>:8765)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
-DEVICE_ID="${1:-ws0}"
-WS_URL="${2:-ws://10.0.2.2:8765}"
+DEVICE_ID="${1:?usage: install-android.sh <device_id> <ws_url, e.g. ws://<host-ip>:8765>}"
+WS_URL="${2:?usage: install-android.sh <device_id> <ws_url, e.g. ws://<host-ip>:8765>}"
 
 APK_PATH="$PROJECT_DIR/android/app/build/outputs/apk/release/app-release.apk"
 

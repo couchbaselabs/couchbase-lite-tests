@@ -10,6 +10,7 @@
       android:allowBackup="false"
       android:theme="@style/AppTheme"
       android:supportsRtl="true"
+      android:largeHeap="true"
       android:usesCleartextTraffic="true">
       <activity
         android:name=".MainActivity"
