@@ -1,6 +1,6 @@
-// Functional tests on an Android device in the U.S. lab.
-// Merges the former dev_e2e/android and QE/android pipelines.
-def US_ANDROID_NODE = 'mob-e2e-android-01'
+// The Android, React Native Android and .NET Android pipelines share this agent label.
+def ANDROID_NODE_LABEL = 'cbl-functional-android'
+def ANDROID_DEVICE_LOCK = 'cbl-android-01'
 
 pipeline {
     agent none
@@ -47,9 +47,9 @@ pipeline {
             }
         }
         stage('Android') {
-            agent { label US_ANDROID_NODE }
+            agent { label ANDROID_NODE_LABEL }
             options {
-                lock(US_ANDROID_NODE)
+                lock(ANDROID_DEVICE_LOCK)
             }
             environment {
                 // ANDROID_HOME comes from the node. No ANDROID_SERIAL either --
@@ -79,10 +79,10 @@ pipeline {
     }
     post {
         failure {
-            mail bcc: '', body: "Project: <a href='${env.BUILD_URL}'>${env.JOB_NAME}</a> has failed!", cc: '', charset: 'UTF-8', from: 'jenkins@couchbase.com', mimeType: 'text/html', replyTo: 'no-reply@couchbase.com', subject: "${env.JOB_NAME} failed", to: "blake.meike@couchbase.com,barkha.goyal@couchbase.com";
+            mail bcc: '', body: "Project: <a href='${env.BUILD_URL}'>${env.JOB_NAME}</a> has failed!", cc: '', charset: 'UTF-8', from: 'jenkins@couchbase.com', mimeType: 'text/html', replyTo: 'no-reply@couchbase.com', subject: "${env.JOB_NAME} failed", to: "abhinav.jain@couchbase.com,barkha.goyal@couchbase.com";
         }
         fixed {
-            mail bcc: '', body: "Project: <a href='${env.BUILD_URL}'>${env.JOB_NAME}</a> is back to normal (fixed).", cc: '', charset: 'UTF-8', from: 'jenkins@couchbase.com', mimeType: 'text/html', replyTo: 'no-reply@couchbase.com', subject: "${env.JOB_NAME} fixed", to: "blake.meike@couchbase.com,barkha.goyal@couchbase.com";
+            mail bcc: '', body: "Project: <a href='${env.BUILD_URL}'>${env.JOB_NAME}</a> is back to normal (fixed).", cc: '', charset: 'UTF-8', from: 'jenkins@couchbase.com', mimeType: 'text/html', replyTo: 'no-reply@couchbase.com', subject: "${env.JOB_NAME} fixed", to: "abhinav.jain@couchbase.com,barkha.goyal@couchbase.com";
         }
     }
 }
