@@ -1,7 +1,9 @@
-// Functional tests for Couchbase Lite C on every C platform, U.S. lab.
+// Functional tests for Couchbase Lite C on every C platform
 // Merges the former dev_e2e/c and QE/c pipelines.
-def US_IOS_NODE = 'mob-e2e-iphone-03'
-def US_ANDROID_NODE = 'mob-e2e-android-01'
+def IOS_NODE_LABEL = 'cbl-functional-ios'
+def ANDROID_NODE_LABEL = 'cbl-functional-android'
+def IOS_DEVICE_LOCK = 'cbl-iphone-01'
+def ANDROID_DEVICE_LOCK = 'cbl-android-01'
 
 def failureMail(String target, String to) {
     mail bcc: '', body: "Project: <a href='${env.BUILD_URL}'>${env.JOB_NAME}</a> (${target}) has failed!", cc: '', charset: 'UTF-8', from: 'jenkins@couchbase.com', mimeType: 'text/html', replyTo: 'no-reply@couchbase.com', subject: "${env.JOB_NAME} - ${target} failed", to: to
@@ -114,10 +116,10 @@ pipeline {
                 }
                 stage('iOS') {
                     when { beforeAgent true; expression { params.RUN_IOS } }
-                    agent { label US_IOS_NODE }
+                    agent { label IOS_NODE_LABEL }
                     options {
                         // Lock on the node name: every job sharing this iPhone locks on it.
-                        lock(US_IOS_NODE)
+                        lock(IOS_DEVICE_LOCK)
                     }
                     environment {
                         KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
@@ -143,9 +145,9 @@ pipeline {
                 }
                 stage('Android') {
                     when { beforeAgent true; expression { params.RUN_ANDROID } }
-                    agent { label US_ANDROID_NODE }
+                    agent { label ANDROID_NODE_LABEL }
                     options {
-                        lock(US_ANDROID_NODE)
+                        lock(ANDROID_DEVICE_LOCK)
                     }
                     environment {
                         // No ANDROID_SERIAL: the bridge passes `-s <location>` from the
