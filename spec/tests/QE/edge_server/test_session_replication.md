@@ -1,5 +1,23 @@
 # Session Replication Tests (Edge Server)
 
+Couchbase Lite replication with an Edge Server one-time session. Every test skips on Edge Server older than 1.1.0.
+
+Edge Server reads a one-time session only from the WebSocket subprotocol `SyncGatewaySession_<token>`, which only
+CBL JavaScript sends. The other platforms send the session as a `SyncGatewaySession` cookie. Edge Server ignores the
+cookie and refuses the replicator with 401. Thus the tests that sync with a session skip on every platform except
+CBL JavaScript.
+
+These tests need no working session, so they run on every platform:
+
+- `test_basic_auth_push_pull`
+- `test_one_time_false_gives_no_session`
+- `test_invalid_session_rejected`
+- `test_restart_revokes_sessions`
+- `test_no_access_user_gets_no_session`
+- `test_write_only_session_cannot_sync`
+
+On a platform that sends the cookie, the ones that replicate with a session check only that Edge Server refuses it.
+
 ## test_basic_auth_push_pull
 
 ### Steps
