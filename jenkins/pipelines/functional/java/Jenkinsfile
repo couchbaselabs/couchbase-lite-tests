@@ -1,6 +1,6 @@
 // Functional tests for Couchbase Lite Java (Desktop and Web Service) on the
 // shared e2e host pools. Merges the former dev_e2e/java and QE/java pipelines.
-def MAIL_TO = 'blake.meike@couchbase.com,barkha.goyal@couchbase.com'
+def MAIL_TO = 'abhinav.jain@couchbase.com,barkha.goyal@couchbase.com'
 
 pipeline {
     agent none

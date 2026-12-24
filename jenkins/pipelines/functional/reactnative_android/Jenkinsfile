@@ -1,6 +1,7 @@
 // Functional tests for Couchbase Lite React Native on an Android device.
 // The Android, React Native Android and .NET Android pipelines share this agent label.
-def ANDROID_LABEL = 'cbl-functional-android'
+def ANDROID_NODE_LABEL = 'cbl-functional-android'
+def ANDROID_DEVICE_LOCK = 'cbl-android-01'
 
 pipeline {
     agent none
@@ -45,11 +46,9 @@ pipeline {
             }
         }
         stage('React Native Android') {
-            agent { label ANDROID_LABEL }
+            agent { label ANDROID_NODE_LABEL }
             options {
-                // Every job sharing this label locks on it; without it a
-                // concurrent build would install over this run's test server.
-                lock(ANDROID_LABEL)
+                lock(ANDROID_DEVICE_LOCK)
             }
             environment {
                 // ANDROID_HOME comes from the node. No ANDROID_SERIAL either --

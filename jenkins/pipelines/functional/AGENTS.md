@@ -63,8 +63,8 @@ The CBL platform pipelines also share:
 - **Scripts:** `test.sh`/`run_test.sh` accept `--setup-only`; the PowerShell scripts accept `-SetupOnly`.
 - **Artifacts:** each stage sets `TS_ARTIFACTS_DIR`; teardown's `move_artifacts` moves logs into
   `tests/functional/$TS_ARTIFACTS_DIR/`, which the stage archives.
-- **Locks:** device nodes lock on the device's lock name (`cbl-iphone-01`, `cbl-android-01`), and
-  `net-windows` locks on the node name; pooled hosts (`e2e&&macos-host`, `e2e&&linux-host`, `e2e&&windows-host`) lock on
+- **Locks:** device nodes lock on the device's lock name (`cbl-iphone-01`, `cbl-android-01`);
+  pooled hosts (`e2e&&macos-host`, `e2e&&linux-host`, `e2e&&windows-host`) lock on
   `env.NODE_NAME`, because the test server binds fixed localhost ports.
 
 ## CBL Backend (`cbl_topology_backend.json`)
