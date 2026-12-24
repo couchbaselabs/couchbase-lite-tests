@@ -1,8 +1,9 @@
 // Functional tests for Couchbase Lite .NET on every .NET platform.
 // Merges the former dev_e2e/dotnet and QE/dotnet pipelines, using the QE hosts.
-def WINDOWS_NODE = 'net-windows'
-def IOS_NODE = 'mob-e2e-iphone-03'
-def ANDROID_NODE = 'mob-e2e-android-01'
+def IOS_NODE_LABEL = 'cbl-functional-ios'
+def ANDROID_NODE_LABEL = 'cbl-functional-android'
+def ANDROID_DEVICE_LOCK = 'cbl-android-01'
+def IOS_DEVICE_LOCK = 'cbl-iphone-01'
 def MAIL_TO = 'sanjivani.patra@couchbase.com,jim.borden@couchbase.com'
 
 pipeline {
@@ -77,9 +78,9 @@ pipeline {
             parallel {
                 stage('Windows') {
                     when { beforeAgent true; expression { params.RUN_WINDOWS } }
-                    agent { label WINDOWS_NODE }
+                    agent { label 'e2e&&windows-host' }
                     options {
-                        lock(WINDOWS_NODE)
+                        lock("${env.NODE_NAME}")
                     }
                     environment {
                         TS_ARTIFACTS_DIR = 'dotnet_windows'
@@ -131,10 +132,9 @@ pipeline {
                 }
                 stage('iOS') {
                     when { beforeAgent true; expression { params.RUN_IOS } }
-                    agent { label IOS_NODE }
+                    agent { label IOS_NODE_LABEL }
                     options {
-                        // Lock on the node name: every job sharing this iPhone locks on it.
-                        lock(IOS_NODE)
+                        lock(IOS_DEVICE_LOCK)
                     }
                     environment {
                         KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
@@ -158,9 +158,9 @@ pipeline {
                 }
                 stage('Android') {
                     when { beforeAgent true; expression { params.RUN_ANDROID } }
-                    agent { label ANDROID_NODE }
+                    agent { label ANDROID_NODE_LABEL }
                     options {
-                        lock(ANDROID_NODE)
+                        lock(ANDROID_DEVICE_LOCK)
                     }
                     environment {
                         // No ANDROID_SERIAL: the bridge passes `-s <location>` from the
