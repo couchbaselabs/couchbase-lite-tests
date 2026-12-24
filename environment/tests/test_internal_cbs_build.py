@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -55,3 +56,32 @@ def test_image_pulled_once_and_given_to_every_node(monkeypatch: pytest.MonkeyPat
         call.kwargs.get("image_archive", call.args[4] if len(call.args) > 4 else None) for call in setup_node.mock_calls
     ]
     assert given == [archive] * 3
+
+
+def test_pulled_image_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    run = MagicMock(side_effect=lambda command, check: Path(command[-1]).write_text("image"))
+    monkeypatch.setattr(setup_server, "IMAGE_CACHE", tmp_path / "cache")
+    monkeypatch.setattr(setup_server, "download_tool", MagicMock())
+    monkeypatch.setattr(setup_server.subprocess, "run", run)
+
+    first = setup_server.pull_internal_image("8.5.0-1624")
+    second = setup_server.pull_internal_image("8.5.0-1624")
+
+    assert first == second == tmp_path / "cache" / "couchbase-server-8.5.0-1624.tar"
+    assert first.read_text() == "image"
+    assert run.call_count == 1
+
+
+def test_failed_pull_is_not_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def fail(command: list, check: bool) -> None:
+        Path(command[-1]).write_text("half an image")
+        raise subprocess.CalledProcessError(1, "crane")
+
+    monkeypatch.setattr(setup_server, "IMAGE_CACHE", tmp_path)
+    monkeypatch.setattr(setup_server, "download_tool", MagicMock())
+    monkeypatch.setattr(setup_server.subprocess, "run", fail)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        setup_server.pull_internal_image("8.5.0-1624")
+
+    assert list(tmp_path.iterdir()) == []

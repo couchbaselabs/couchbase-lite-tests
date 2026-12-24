@@ -40,6 +40,9 @@ current_ssh = ""
 # so the EC2 instances cannot pull from it.
 INTERNAL_IMAGE = "build-docker.couchbase.com/cb-vanilla/server"
 
+# Outside the repo, so that a Jenkins workspace cleanup does not force another 1 GB download.
+IMAGE_CACHE = Path.home() / ".cache" / "cbl-tdk"
+
 
 def server_image(version: str) -> str:
     """The Docker image of a Couchbase Server release ("8.0.5") or internal build ("8.5.0-1624")."""
@@ -49,23 +52,32 @@ def server_image(version: str) -> str:
     return f"couchbase/server:enterprise-{version}"
 
 
-def pull_internal_image(version: str, directory: Path) -> Path:
+def pull_internal_image(version: str) -> Path:
     """
     Pull the image of an internal build to this machine, for `load_image` to copy to the nodes.
+    An image that is already in `IMAGE_CACHE` is not pulled again.
 
     Args:
         version (str): The internal build, e.g. "8.5.0-1624".
-        directory (Path): The directory to save the image archive in.
 
     Returns:
         Path: The image archive.
     """
-    download_tool(ToolName.Crane)
     image = server_image(version)
-    archive = directory / f"couchbase-server-{version}.tar"
+    archive = IMAGE_CACHE / f"couchbase-server-{version}.tar"
     header(f"Pulling {image}")
-    # The Couchbase Server instances in main.tf are arm64
-    subprocess.run([tool_path(ToolName.Crane), "pull", "--platform", "linux/arm64", image, archive], check=True)
+    if archive.exists():
+        click.secho(f"\t...already in {archive}", fg="green")
+        return archive
+
+    download_tool(ToolName.Crane)
+    IMAGE_CACHE.mkdir(parents=True, exist_ok=True)
+    # Pull next to the archive and rename, so that an interrupted pull never looks complete
+    with tempfile.TemporaryDirectory(dir=IMAGE_CACHE) as tmpdir:
+        partial = Path(tmpdir) / archive.name
+        # The Couchbase Server instances in main.tf are arm64
+        subprocess.run([tool_path(ToolName.Crane), "pull", "--platform", "linux/arm64", image, partial], check=True)
+        partial.replace(archive)
     return archive
 
 
@@ -219,23 +231,22 @@ def main(topology: TopologyConfig) -> None:
     if len(topology.clusters) == 0:
         return
 
-    with tempfile.TemporaryDirectory(prefix="cbs_image_") as tmpdir:
-        internal_builds = {cluster.version for cluster in topology.clusters if is_pinned_build(cluster.version)}
-        archives = {version: pull_internal_image(version, Path(tmpdir)) for version in internal_builds}
+    internal_builds = {cluster.version for cluster in topology.clusters if is_pinned_build(cluster.version)}
+    archives = {version: pull_internal_image(version) for version in internal_builds}
 
-        for cluster_config in topology.clusters:
-            archive = archives.get(cluster_config.version)
+    for cluster_config in topology.clusters:
+        archive = archives.get(cluster_config.version)
+        setup_node(
+            cluster_config.public_hostnames[0],
+            topology.ssh_key,
+            cluster_config.version,
+            image_archive=archive,
+        )
+        for server in cluster_config.public_hostnames[1:]:
             setup_node(
-                cluster_config.public_hostnames[0],
+                server,
                 topology.ssh_key,
                 cluster_config.version,
-                image_archive=archive,
+                cluster_config.public_hostnames[0],  # Use public hostname for external access
+                archive,
             )
-            for server in cluster_config.public_hostnames[1:]:
-                setup_node(
-                    server,
-                    topology.ssh_key,
-                    cluster_config.version,
-                    cluster_config.public_hostnames[0],  # Use public hostname for external access
-                    archive,
-                )
