@@ -16,4 +16,4 @@ popd
 
 pushd $SCRIPT_DIR/../testserver.cli
 banner "Executing build for .NET $DOTNET_VERSION CLI"
-$DOTNET_ROOT/dotnet publish testserver.cli.csproj -c Release -f net8.0
+$DOTNET_ROOT/dotnet publish testserver.cli.csproj -c Release -f net10.0

@@ -3,9 +3,9 @@
 The .NET implementation of the Couchbase Lite test server. Two entry points
 share the logic in `testserver.logic`:
 
-- `testserver/` — a .NET MAUI app targeting `net10.0-ios`, `net10.0-maccatalyst`,
-  and `net10.0-android` (iOS, Mac Catalyst, Android).
-- `testserver.cli/` — a `net8.0` console app for Windows / desktop.
+- `testserver/` — a .NET MAUI app targeting `net11.0-ios`, `net11.0-maccatalyst`,
+  and `net11.0-android` (iOS, Mac Catalyst, Android).
+- `testserver.cli/` — a `net10.0` console app for Windows / desktop.
 - `testserver.logic/` — shared server logic (handlers, routing) used by both.
 
 ## Requirements

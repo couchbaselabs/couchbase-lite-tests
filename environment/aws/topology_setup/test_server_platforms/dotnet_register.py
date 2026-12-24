@@ -252,7 +252,7 @@ class DotnetTestServer_iOS(DotnetTestServer):
         Returns:
             str: The .NET framework version.
         """
-        return "net10.0-ios"
+        return "net11.0-ios"
 
     @property
     def rid(self) -> str:
@@ -304,7 +304,7 @@ class DotnetTestServer_iOS(DotnetTestServer):
         prefix = (
             TEST_SERVER_DIR / "downloaded" / self.platform / self.version
             if self._downloaded
-            else DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net10.0-ios" / "ios-arm64"
+            else DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net11.0-ios" / "ios-arm64"
         )
         return iOSBridge(
             str(prefix / "testserver.app"),
@@ -320,7 +320,7 @@ class DotnetTestServer_iOS(DotnetTestServer):
         """
         header(f"Compressing .NET test server for {self.platform}")
         publish_dir = (
-            DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net10.0-ios" / "ios-arm64" / "testserver.app"
+            DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net11.0-ios" / "ios-arm64" / "testserver.app"
         )
         zip_path = publish_dir.parents[5] / "testserver_ios.zip"
         zip_directory(publish_dir, zip_path)
@@ -367,7 +367,7 @@ class DotnetTestServer_Android(DotnetTestServer):
         Returns:
             str: The .NET framework version.
         """
-        return "net10.0-android"
+        return "net11.0-android"
 
     @property
     def publish(self) -> bool:
@@ -403,7 +403,7 @@ class DotnetTestServer_Android(DotnetTestServer):
             / "testserver"
             / "bin"
             / "Release"
-            / "net10.0-android"
+            / "net11.0-android"
             / "com.couchbase.dotnet.testserver-Signed.apk"
         )
         return AndroidBridge(
@@ -425,7 +425,7 @@ class DotnetTestServer_Android(DotnetTestServer):
             / "testserver"
             / "bin"
             / "Release"
-            / "net10.0-android"
+            / "net11.0-android"
             / "com.couchbase.dotnet.testserver-Signed.apk"
         )
         zip_path = apk_path.parents[5] / "testserver_android.apk"
@@ -494,7 +494,7 @@ class DotnetTestServer_Windows(DotnetTestServerCli):
         prefix = (
             TEST_SERVER_DIR / "downloaded" / self.platform / self.version
             if self._downloaded
-            else DOTNET_TEST_SERVER_DIR / "testserver.cli" / "bin" / "Release" / "net8.0" / "win-x64" / "publish"
+            else DOTNET_TEST_SERVER_DIR / "testserver.cli" / "bin" / "Release" / "net10.0" / "win-x64" / "publish"
         )
         return ExeBridge(
             str(prefix / "testserver.cli.exe"),
@@ -509,7 +509,7 @@ class DotnetTestServer_Windows(DotnetTestServerCli):
             str: The path to the compressed package.
         """
         header(f"Compressing .NET test server for {self.platform}")
-        publish_dir = DOTNET_TEST_SERVER_DIR / "testserver.cli" / "bin" / "Release" / "net8.0" / "win-x64" / "publish"
+        publish_dir = DOTNET_TEST_SERVER_DIR / "testserver.cli" / "bin" / "Release" / "net10.0" / "win-x64" / "publish"
         zip_path = publish_dir.parents[5] / "testserver_windows.zip"
         zip_directory(publish_dir, zip_path)
         return str(zip_path)
@@ -555,7 +555,7 @@ class DotnetTestServer_macOS(DotnetTestServer):
         Returns:
             str: The .NET framework version.
         """
-        return "net10.0-maccatalyst"
+        return "net11.0-maccatalyst"
 
     @property
     def publish(self) -> bool:
@@ -601,7 +601,7 @@ class DotnetTestServer_macOS(DotnetTestServer):
         prefix = (
             TEST_SERVER_DIR / "downloaded" / self.platform / self.version
             if self._downloaded
-            else DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net10.0-maccatalyst" / "maccatalyst-x64"
+            else DOTNET_TEST_SERVER_DIR / "testserver" / "bin" / "Release" / "net11.0-maccatalyst" / "maccatalyst-x64"
         )
         return macOSBridge(str(prefix / "testserver.app"))
 
@@ -620,7 +620,7 @@ class DotnetTestServer_macOS(DotnetTestServer):
             / "testserver"
             / "bin"
             / "Release"
-            / "net10.0-maccatalyst"
+            / "net11.0-maccatalyst"
             / "maccatalyst-x64"
             / "testserver.app"
         )
