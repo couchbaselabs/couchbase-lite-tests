@@ -51,7 +51,7 @@ from .platform_bridge import PlatformBridge
 DOTNET_TEST_SERVER_DIR = TEST_SERVER_DIR / "dotnet"
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-DOTNET_ENV_NAME = "10.0"
+DOTNET_ENV_NAME = "11.0"
 
 
 def _dotnet_env() -> tuple[str, dict]:

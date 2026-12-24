@@ -10,7 +10,7 @@ param (
 Import-Module $PSScriptRoot/../../shared/config.psm1 -Force
 $ErrorActionPreference = "Stop"
 
-uv run dotnetenv install "10.0"
+uv run dotnetenv install "11.0"
 
 $esArgs = if ($EsVersion) { @('--es-version', $EsVersion) } else { @() }
 uv run $PSScriptRoot\setup_test.py "windows" $Version $SgwVersion @esArgs

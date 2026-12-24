@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 source "$SCRIPT_DIR/../../shared/config.sh"
 
-DOTNET_ENV_NAME="10.0"
+DOTNET_ENV_NAME="11.0"
 XHARNESS_VERSION="10.0.0-prerelease*"
 XHARNESS_SOURCE="https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-eng/nuget/v3/index.json"
 

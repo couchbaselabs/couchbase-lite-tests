@@ -39,7 +39,7 @@ exclude = [".venv", ".vscode", ".idea", ".github", ".git"]
 
 [tool.uv.sources]
 cbltest = { workspace = true }
-dotnetenv = { git = "https://github.com/couchbaselabs/couchbase-mobile-tools", subdirectory = "dotnet_testing_env", rev = "c7b7b451c31b1faff91730372ec554f907edcaf9" }
+dotnetenv = { git = "https://github.com/couchbaselabs/couchbase-mobile-tools", subdirectory = "dotnet_testing_env", rev = "7acccf1b2d6a89f98609b7c41afff117ee54a341" }
 
 [dependency-groups]
 lint = ["ty>=0.0.72", "ruff>=0.16.3", "types-netifaces==0.11.0.20241025"]
