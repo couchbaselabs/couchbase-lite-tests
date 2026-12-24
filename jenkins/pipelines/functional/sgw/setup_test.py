@@ -21,10 +21,16 @@ from jenkins.pipelines.shared.setup_test import VersionType, setup_test
 @click.argument("cbl_versions", type=VersionType())
 @click.argument("sgw_versions", type=VersionType())
 @click.option("--es-version", default=None, help="Edge Server version (omit for the latest release)")
+@click.option(
+    "--cbs-version",
+    default=None,
+    help="Couchbase Server version, e.g. 8.0.5 or prerelease build 8.5.0-1624 (omit for the latest release)",
+)
 def cli_entry(
     cbl_versions: list[str],
     sgw_versions: list[str],
     es_version: str | None,
+    cbs_version: str | None,
 ) -> None:
     """CBL_VERSIONS and SGW_VERSIONS are comma-separated version lists, e.g. "4.0.0,4.1.0".
 
@@ -36,6 +42,7 @@ def cli_entry(
         SCRIPT_DIR / "topology.json",
         SCRIPT_DIR / "config.json",
         "sgw",
+        couchbase_version=cbs_version,
         es_version=es_version,
     )
 
