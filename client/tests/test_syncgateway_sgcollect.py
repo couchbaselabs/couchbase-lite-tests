@@ -60,6 +60,7 @@ class FakeSyncGateway(SyncGateway):
         params: dict[str, str] | None = None,
         log_response: bool = True,
         log_failure: bool = True,
+        timeout: float | None = None,
     ) -> Any:
         self.sent_requests.append((method, path, payload))
         return self.send_request_result
