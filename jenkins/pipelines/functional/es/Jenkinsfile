@@ -20,10 +20,7 @@ pipeline {
     }
     stages {
         stage('Resolve Versions') {
-            agent { label 'qe-mac-india-03' }
-            environment {
-                PATH = "/opt/homebrew/bin:/usr/local/bin:/Users/couchbase/.local/bin:/Users/couchbase/.bun/bin:${env.PATH}"
-            }
+            agent { label 'macos-host||linux-host' }
             steps {
                 script {
                     if (!params.ES_VERSION?.trim()) { error "ES_VERSION is required: it is the version of the product under test" }
@@ -61,17 +58,13 @@ pipeline {
             }
         }
         stage('Run Test') {
-            agent { label 'qe-mac-india-03' }
+            agent { label 'e2e&&macos-host' }
             environment {
-                KEYCHAIN_PASSWORD = credentials('mobile-qe-india')
-                PATH = "/opt/homebrew/bin:/usr/local/bin:/Users/couchbase/.local/bin:/Users/couchbase/.bun/bin:${env.PATH}"
                 TS_ARTIFACTS_DIR = 'es'
             }
             steps {
-                // Unlock keychain:
-                sh 'security unlock-keychain -p ${KEYCHAIN_PASSWORD} ~/Library/Keychains/login.keychain-db'
                 echo "=== Run Edge server Tests"
-                lock("qe-mac-india-03") {
+                lock("${env.NODE_NAME}") {
                     // The stress tests run for 6 hours each.
                     timeout(time: params.STRESS ? 25 * 60 : 180, unit: 'MINUTES') {
                         sh """
