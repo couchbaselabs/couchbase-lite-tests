@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 2
 requires-python = "==3.13.*"
 
 [manifest]
@@ -182,7 +182,7 @@ requires-dist = [
     { name = "aiofiles", specifier = "==25.1.0" },
     { name = "aiohttp", specifier = "==3.14.3" },
     { name = "asyncstdlib", specifier = "==3.14.0" },
-    { name = "couchbase", specifier = "==4.3.4" },
+    { name = "couchbase", specifier = "==4.6.5" },
     { name = "cryptography", specifier = "==44.0.0" },
     { name = "deepdiff", specifier = "==8.6.1" },
     { name = "junitparser", specifier = "==4.0.2" },
@@ -281,16 +281,16 @@ wheels = [
 
 [[package]]
 name = "couchbase"
-version = "4.3.4"
+version = "4.6.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/50/fe/f800243326a9e6c026c35f34f96ac4c7e02901b6a2dd300ac17564678aa4/couchbase-4.3.4.tar.gz", hash = "sha256:f195958606cf3a255fd96646ca3dd7e2ddcecf3664b3883826c7b89ef680088e", size = 6691719, upload-time = "2024-11-25T22:07:54.12Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/b0/9a8dae8b5f18cf6ce70a45788e8fd3b0fd9942d082fa8a13364edf79d4ff/couchbase-4.6.5.tar.gz", hash = "sha256:12a5919ffe9de5f9480d6f05d19e53dc55111bf72c0b7cfd607caba5e0ad5379", size = 6742858, upload-time = "2026-12-16T16:48:46.936Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/14/1d/e15f8cf9c23a29dd57ad3ee982102b94ab3f719b9dd4749a0dd12a704f8c/couchbase-4.3.4-cp313-cp313-macosx_10_15_x86_64.whl", hash = "sha256:d3f84932dd2d26a06048fe0858be21f5c6907a304ce59d673d56691e6eda7626", size = 4756021, upload-time = "2024-11-25T22:06:56.741Z" },
-    { url = "https://files.pythonhosted.org/packages/50/ba/89445cb9b500d7550dd7cf04857d6fab8e01eceefaa9ab1a8da214bb3f9e/couchbase-4.3.4-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f0975f9efeba9c425c2c73e5c3b6f3b4041cb61e1c5c0240c581454b0fc222fe", size = 4280250, upload-time = "2024-11-25T22:06:59.967Z" },
-    { url = "https://files.pythonhosted.org/packages/da/76/c4399c24a7432bae7c9ee6326acfb5e04ef1a9da749645aa9321160e1257/couchbase-4.3.4-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:43609d64306ac8be7c396c0395a140c8f6b5bbab889e4b943f1b0dd500e34568", size = 4805464, upload-time = "2024-11-25T22:07:03.429Z" },
-    { url = "https://files.pythonhosted.org/packages/99/86/5a6025e41cd3626c1d2f0c6d2f48d19bcab4cc17e4dab40b480fb5d54c5a/couchbase-4.3.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c8a549126875e38a79f7f7d97094a482b3fd446c20266ddb5c274d6398be8477", size = 5027553, upload-time = "2024-11-25T22:07:07.429Z" },
-    { url = "https://files.pythonhosted.org/packages/90/dd/b97dc9d6bc411c8d42e593f13474d2f9215aeacfefc6a7d21f259ef2d1ca/couchbase-4.3.4-cp313-cp313-musllinux_1_1_x86_64.whl", hash = "sha256:c1adc3c7cf411f1c61e2f9b4454719d25f7229594280d7dedc7a8c9c2da8189f", size = 5676953, upload-time = "2024-11-25T22:07:12.988Z" },
-    { url = "https://files.pythonhosted.org/packages/08/97/5859bbebb1bf206f8b4d1d5182dd342e4e4b4e633912c8d484b718a4e9f4/couchbase-4.3.4-cp313-cp313-win_amd64.whl", hash = "sha256:9b34b9599b29c2366e2943309c45c0666956e458848eb9b88a43a765afc8728c", size = 4018221, upload-time = "2024-11-25T22:07:18.587Z" },
+    { url = "https://files.pythonhosted.org/packages/52/01/33befdf964f92f13ee180051371cc7e326e3e8e6ebd8416155633a39ce4a/couchbase-4.6.5-cp313-cp313-macosx_10_15_x86_64.whl", hash = "sha256:f63f102462c1b8eeae76c71e6295b0950c36a8cc159b5284b8ebe7637b425345", size = 5715413, upload-time = "2026-12-16T16:47:55.085Z" },
+    { url = "https://files.pythonhosted.org/packages/71/3d/dffa20faf095680051c8efd23979a81b8e7cdec0f33f5a49feb977aefad8/couchbase-4.6.5-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:cb2cb4732794840a8a52fd3d056feaadfb25b7ca83b2edc898ba17fb8ac52d48", size = 4940782, upload-time = "2026-12-16T16:47:58.15Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/a5/cf9d103446bb3eeb42655015c60aaf373b1c8390fc804217f51ad63b1fde/couchbase-4.6.5-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:a8aeee36526c30beb085b9d87f2271d27eb97bf810435d3ed934f9818af40e0f", size = 5775043, upload-time = "2026-12-16T16:48:01.65Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/4c/f3488a323208593b62f22bb4367eb5482825885c63a793a32db9408d6d1e/couchbase-4.6.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:35bbb511f3c15ae300a66919811323511d54bfe9d053dc1de4db5024f954921c", size = 6064411, upload-time = "2026-12-16T16:48:05.874Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/5e/0feb08fe789e2bdf9bae19675a10c64143984d05159fd8cd45a5e7c7f7ec/couchbase-4.6.5-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:edee11a02861fe0921631954dfe39b62615c42d48d06f8fb6474e8b4109a0a72", size = 7616966, upload-time = "2026-12-16T16:48:10.681Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/08/5710b5da352dbdf477c6591dd789b9573e4c959bd1f0edf4d98eb0f418a8/couchbase-4.6.5-cp313-cp313-win_amd64.whl", hash = "sha256:8a458e008da31edab8b2df95e66397611a7895a098344054d906ff845bfabae2", size = 5137229, upload-time = "2026-12-16T16:48:14.579Z" },
 ]
 
 [[package]]
