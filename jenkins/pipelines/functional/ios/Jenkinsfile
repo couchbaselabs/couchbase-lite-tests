@@ -1,7 +1,8 @@
-// Functional tests for Couchbase Lite Swift on an iPhone in the U.S. lab.
+// Functional tests for Couchbase Lite Swift on an iPhone
 // Merges the former dev_e2e/ios and QE/ios pipelines.
-def IOS_NODE = 'mob-e2e-iphone-03'
-def MAIL_TO = 'sanjivani.patra@couchbase.com,pasin@couchbase.com,vlad.velicu@couchbase.com'
+def IOS_NODE_LABEL = 'cbl-functional-ios'
+def IOS_DEVICE_LOCK = 'cbl-iphone-01'
+def MAIL_TO = 'sanjivani.patra@couchbase.com,pasin@couchbase.com'
 
 pipeline {
     agent none
@@ -48,11 +49,9 @@ pipeline {
             }
         }
         stage('iOS') {
-            agent { label IOS_NODE }
+            agent { label IOS_NODE_LABEL }
             options {
-                // Every job sharing this iPhone locks on the node name; without it a
-                // concurrent build would install over this run's test server.
-                lock(IOS_NODE)
+                lock(IOS_DEVICE_LOCK)
             }
             environment {
                 KEYCHAIN_PASSWORD = credentials("${env.NODE_NAME}-keychain-password")
