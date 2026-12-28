@@ -276,6 +276,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_put_no_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -292,6 +294,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_post_no_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -311,6 +315,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_resets_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -347,6 +353,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_same_body_update_resets_expiry(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -383,6 +391,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_ttl_param_shorter(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -412,6 +422,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_ttl_param_capped(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -430,6 +442,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_expires_param_shorter(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -452,6 +466,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_expires_param_capped(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -471,6 +487,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_exp_capped(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -490,6 +508,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_query_param_beats_exp(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.orders` TTL of 20 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
