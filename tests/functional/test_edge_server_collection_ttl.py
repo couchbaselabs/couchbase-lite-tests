@@ -25,6 +25,8 @@ ORDERS_TTL = timedelta(seconds=20)
 EXPIRY_SLACK = timedelta(seconds=1)
 # How long after its expiry a document may take to be purged
 PURGE_SLACK = timedelta(seconds=5)
+# How long before its expiry a document must still be present
+EARLY_PURGE_MARGIN = timedelta(seconds=2)
 
 
 def parse_expiry(value: Any) -> datetime:
@@ -43,16 +45,34 @@ def parse_expiry(value: Any) -> datetime:
 async def wait_for_document_purged(
     edge_server: EdgeServer,
     doc_id: str,
-    timeout: timedelta,
+    expiry: datetime,
     *,
     scope: str = "",
     collection: str = "",
 ) -> None:
     """
-    Poll GET for doc_id until Edge Server returns 404, as it does once the document has been
-    purged.  Raises TimeoutError if the document is still there after `timeout`, or any
-    error but a 404 at once.
+    Check doc_id is purged at its expiry, in two steps:
+
+    1. Wait until EARLY_PURGE_MARGIN before `expiry` and GET doc_id, which must still be there,
+       so a document purged too early fails.  Skipped once that time has passed, as for a
+       document that was already overdue.
+    2. Poll GET until Edge Server returns 404, as it does once the document has been purged.
+       Raises TimeoutError if the document is still there PURGE_SLACK after `expiry`.
+
+    Any error but a 404 is raised at once.
     """
+    keyspace = edge_server.keyspace_builder(ES_DB_NAME, scope, collection)
+    check_at = expiry - EARLY_PURGE_MARGIN
+    if datetime.now(UTC) < check_at:
+        await asyncio.sleep((check_at - datetime.now(UTC)).total_seconds())
+        try:
+            await edge_server.get_document(ES_DB_NAME, doc_id, scope=scope, collection=collection)
+        except CblEdgeServerBadResponseError as e:
+            if e.code == 404:
+                raise AssertionError(
+                    f"{doc_id} was purged from {keyspace} before {check_at}, {EARLY_PURGE_MARGIN} before its expiry {expiry}"
+                ) from e
+            raise
 
     async def _poll() -> None:
         try:
@@ -61,10 +81,10 @@ async def wait_for_document_purged(
             if e.code == 404:
                 return
             raise
-        keyspace = edge_server.keyspace_builder(ES_DB_NAME, scope, collection)
         raise AssertionError(f"{doc_id} is still in {keyspace}")
 
-    await async_retry_assert(_poll, tenacity.wait_fixed(1), tenacity.stop_after_delay(timeout.total_seconds()))
+    timeout = max((expiry + PURGE_SLACK - datetime.now(UTC)).total_seconds(), 0)
+    await async_retry_assert(_poll, tenacity.wait_fixed(1), tenacity.stop_after_delay(timeout))
 
 
 async def put_timed(
@@ -126,7 +146,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "cart_1",
-            expiry - datetime.now(UTC) + PURGE_SLACK,
+            expiry,
             scope="store",
             collection="carts",
         )
@@ -145,7 +165,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         expiry = await assert_expiry(edge_server, "doc_1", write_window, DEFAULT_TTL)
 
         self.mark_test_step("Poll for `doc_1` until it returns 404 shortly after its expiry.")
-        await wait_for_document_purged(edge_server, "doc_1", expiry - datetime.now(UTC) + PURGE_SLACK)
+        await wait_for_document_purged(edge_server, "doc_1", expiry)
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_different_ttls_in_one_database(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
@@ -180,7 +200,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "cart_1",
-            cart_expiry - datetime.now(UTC) + PURGE_SLACK,
+            cart_expiry,
             scope="store",
             collection="carts",
         )
@@ -190,7 +210,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "order_1",
-            order_expiry - datetime.now(UTC) + PURGE_SLACK,
+            order_expiry,
             scope="store",
             collection="orders",
         )
