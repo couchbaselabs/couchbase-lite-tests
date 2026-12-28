@@ -346,7 +346,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "order_1",
-            expiry - datetime.now(UTC) + PURGE_SLACK,
+            expiry,
             scope="store",
             collection="orders",
         )
@@ -384,7 +384,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "order_1",
-            expiry - datetime.now(UTC) + PURGE_SLACK,
+            expiry,
             scope="store",
             collection="orders",
         )
@@ -415,7 +415,7 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
         await wait_for_document_purged(
             edge_server,
             "order_1",
-            expiry - datetime.now(UTC) + PURGE_SLACK,
+            expiry,
             scope="store",
             collection="orders",
         )
