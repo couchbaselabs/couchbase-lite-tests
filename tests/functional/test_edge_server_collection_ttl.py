@@ -111,6 +111,8 @@ async def assert_expiry(
 class TestEdgeServerCollectionTTL(CBLTestClass):
     @pytest.mark.asyncio(loop_scope="session")
     async def test_ttl_on_named_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -131,6 +133,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_ttl_on_default_collection(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `_default` TTL of 10 seconds.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -145,6 +149,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_different_ttls_in_one_database(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step(
             "Start Edge Server on an empty database `db` with `store.carts` TTL of 10 seconds "
             "and `store.orders` TTL of 20 seconds."
@@ -191,6 +197,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_collection_without_ttl(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step("Start Edge Server on an empty database `db` with `store.menu` having no TTL.")
         edge_server = await cblpytest.edge_servers[0].configure_dataset(db_name=ES_DB_NAME, config_file=CONFIG_FILE)
 
@@ -209,6 +217,8 @@ class TestEdgeServerCollectionTTL(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_ttl_zero_in_config(self, cblpytest: CBLPyTest, dataset_path: Path, tmp_path: Path) -> None:
+        await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.2")
+
         self.mark_test_step(
             "Start Edge Server on an empty database `db` with `store.carts` TTL of 0, and verify it fails to start "
             "with an error that `ttl` must be in the range 2-1000000000000."
