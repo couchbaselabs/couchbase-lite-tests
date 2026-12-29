@@ -13,6 +13,8 @@ Functions:
         Main function to set up the Couchbase Server topology.
 """
 
+import subprocess
+import tempfile
 from pathlib import Path
 
 import click
@@ -27,10 +29,72 @@ from environment.aws.common.io import (
 )
 from environment.aws.common.output import header
 from environment.aws.common.ssh import connect_ssh
+from environment.aws.common.versions import is_pinned_build
+from environment.aws.download_tool import ToolName, download_tool, tool_path
 from environment.aws.topology_setup.setup_topology import TopologyConfig
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 current_ssh = ""
+
+# Holds the Enterprise images of internal builds.  It is only reachable from the Couchbase network,
+# so the EC2 instances cannot pull from it.
+INTERNAL_IMAGE = "build-docker.couchbase.com/cb-vanilla/server"
+
+# Outside the repo, so that a Jenkins workspace cleanup does not force another 1 GB download.
+IMAGE_CACHE = Path.home() / ".cache" / "cbl-tdk"
+
+
+def server_image(version: str) -> str:
+    """The Docker image of a Couchbase Server release ("8.0.5") or internal build ("8.5.0-1624")."""
+    if is_pinned_build(version):
+        return f"{INTERNAL_IMAGE}:{version}"
+
+    return f"couchbase/server:enterprise-{version}"
+
+
+def pull_internal_image(version: str) -> Path:
+    """
+    Pull the image of an internal build to this machine, for `load_image` to copy to the nodes.
+    An image that is already in `IMAGE_CACHE` is not pulled again.
+
+    Args:
+        version (str): The internal build, e.g. "8.5.0-1624".
+
+    Returns:
+        Path: The image archive.
+    """
+    image = server_image(version)
+    archive = IMAGE_CACHE / f"couchbase-server-{version}.tar"
+    header(f"Pulling {image}")
+    if archive.exists():
+        click.secho(f"\t...already in {archive}", fg="green")
+        return archive
+
+    download_tool(ToolName.Crane)
+    IMAGE_CACHE.mkdir(parents=True, exist_ok=True)
+    # Pull next to the archive and rename, so that an interrupted pull never looks complete
+    with tempfile.TemporaryDirectory(dir=IMAGE_CACHE) as tmpdir:
+        partial = Path(tmpdir) / archive.name
+        # The Couchbase Server instances in main.tf are arm64
+        subprocess.run([tool_path(ToolName.Crane), "pull", "--platform", "linux/arm64", image, partial], check=True)
+        partial.replace(archive)
+    return archive
+
+
+def load_image(hostname: str, pkey: paramiko.Ed25519Key, archive: Path) -> None:
+    """
+    Copy an image archive to a node and load it into Docker there.
+
+    Args:
+        hostname (str): The hostname or IP address of the EC2 instance.
+        pkey (paramiko.Ed25519Key): The private key for SSH access.
+        archive (Path): The image archive to load.
+    """
+    remote_path = f"/home/ec2-user/{archive.name}"
+    with connect_ssh(hostname, pkey) as ssh:
+        with ssh.open_sftp() as sftp:
+            sftp_progress_bar(sftp, archive, remote_path)
+        remote_exec(ssh, f"docker load -i {remote_path} && rm {remote_path}", f"Loading {archive.name}")
 
 
 def remote_exec(ssh: paramiko.SSHClient, command: str, desc: str, fail_on_error: bool = True) -> None:
@@ -80,6 +144,7 @@ def setup_node(
     pkey: paramiko.Ed25519Key,
     version: str,
     cluster: str | None = None,
+    image_archive: Path | None = None,
 ) -> None:
     """
     Set up a Couchbase Server node on an EC2 instance.
@@ -89,6 +154,7 @@ def setup_node(
         pkey (paramiko.Ed25519Key): The private key for SSH access.
         version (str): The version of Couchbase Server to install.
         cluster (Optional[str]): The cluster to join, if any.
+        image_archive (Optional[Path]): The image to load on the node, if it cannot pull it itself.
     """
     header(f"Setting up server {hostname} with version {version}")
     ssh = connect_ssh(hostname, pkey)
@@ -122,6 +188,9 @@ def setup_node(
     remote_exec_bg(ssh, "bash /home/ec2-user/shell2http/start.sh", "Starting CBS management server")
     ssh.close()
 
+    if image_archive is not None:
+        load_image(hostname, pkey, image_archive)
+
     ec2_hostname = get_ec2_hostname(hostname)
     docker_args = [
         "--network",
@@ -143,7 +212,7 @@ def setup_node(
         )
     start_container(
         "cbs-e2e",
-        f"couchbase/server:enterprise-{version}",
+        server_image(version),
         ec2_hostname,
         pkey,
         docker_args,
@@ -161,11 +230,17 @@ def main(topology: TopologyConfig) -> None:
 
     if len(topology.clusters) == 0:
         return
+
+    internal_builds = {cluster.version for cluster in topology.clusters if is_pinned_build(cluster.version)}
+    archives = {version: pull_internal_image(version) for version in internal_builds}
+
     for cluster_config in topology.clusters:
+        archive = archives.get(cluster_config.version)
         setup_node(
             cluster_config.public_hostnames[0],
             topology.ssh_key,
             cluster_config.version,
+            image_archive=archive,
         )
         for server in cluster_config.public_hostnames[1:]:
             setup_node(
@@ -173,4 +248,5 @@ def main(topology: TopologyConfig) -> None:
                 topology.ssh_key,
                 cluster_config.version,
                 cluster_config.public_hostnames[0],  # Use public hostname for external access
+                archive,
             )

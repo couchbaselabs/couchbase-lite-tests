@@ -19,7 +19,12 @@ def resolve_latest_version(product: str, version_prefix: str | None = None) -> s
     return str(r.json()["version"])
 
 
-_LATESTBUILDS_BASE = "https://latestbuilds.service.couchbase.com/builds/latestbuilds"
+LATESTBUILDS_BASE = "https://latestbuilds.service.couchbase.com/builds/latestbuilds"
+
+
+def is_pinned_build(version: str) -> bool:
+    """Whether `version` names an internal build ("8.5.0-1624") rather than a release ("8.0.5")."""
+    return version.partition("-")[2].isdigit()
 
 
 def find_missing_version(product: str, version: str) -> str | None:
@@ -37,7 +42,7 @@ def find_missing_version(product: str, version: str) -> str | None:
     if build == "0" and not r.json().get("IsRelease", False):
         return f"{product} {base_version} has no release to use for build 0"
     if build and build != "0":
-        r = requests.head(f"{_LATESTBUILDS_BASE}/{product}/{base_version}/{build}/", timeout=30)
+        r = requests.head(f"{LATESTBUILDS_BASE}/{product}/{base_version}/{build}/", timeout=30)
         if r.status_code == 404:
             return f"{product} {base_version} has no build {build} on latestbuilds"
         r.raise_for_status()

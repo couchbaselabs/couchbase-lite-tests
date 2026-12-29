@@ -6,6 +6,7 @@ pipeline {
         string(name: 'SGW_VERSION', defaultValue: '', description: 'Sync Gateway version under test (required): 4, 4.1, 4.1.0 or 4.1.0-18')
         string(name: 'CBL_VERSION', defaultValue: '', description: 'Couchbase Lite C version: 4, 4.1, 4.1.0 or 4.1.0-18 (empty: the latest release)')
         string(name: 'ES_VERSION', defaultValue: '', description: 'Edge Server version: 1, 1.1, 1.1.1 or 1.1.1-5 (empty: the latest release)')
+        string(name: 'CBS_VERSION', defaultValue: '', description: 'Couchbase Server version: 8, 8.0, 8.0.5 or, for a prerelease, its full build 8.5.0-1624 (empty: the latest release)')
         choice(name: 'TS_DATASET_VERSION', choices: ['4.0', '3.2'], description: 'Test server dataset version. CBL 3.x needs 3.2; CBL 4.x can use either.')
         string(name: 'TS_TEST_FILTER', defaultValue: '', description: 'An optional pytest -k filter for running a subset of tests (disables result upload)')
         booleanParam(name: 'RUN_PREBUILD', defaultValue: true, description: 'Prebuild the c_macos test server. Uncheck to reuse existing artifacts.')
@@ -23,9 +24,10 @@ pipeline {
                     def versions = load 'jenkins/pipelines/shared/productVersions.groovy'
                     versions.resolve('sgw', 'couchbase-lite-c', params)
                     env.TS_TEST_FILTER = params.TS_TEST_FILTER ?: ''
+                    env.CBS_VERSION = (params.CBS_VERSION ?: '').trim()
                     env.TS_DATASET_VERSION = params.TS_DATASET_VERSION
                     currentBuild.displayName = "SGW:${env.SGW_RESOLVED} CBL:${env.CBL_RESOLVED} (#${currentBuild.number})"
-                    currentBuild.description = "ES: ${env.ES_RESOLVED}, DS: ${env.TS_DATASET_VERSION}"
+                    currentBuild.description = "ES: ${env.ES_RESOLVED}, CBS: ${env.CBS_VERSION ?: 'latest'}, DS: ${env.TS_DATASET_VERSION}"
                 }
             }
         }
@@ -61,7 +63,7 @@ pipeline {
                 // Unlock keychain:
                 sh "security unlock-keychain -p '${KEYCHAIN_PASSWORD}' ~/Library/Keychains/login.keychain-db"
                 timeout(time: 330, unit: 'MINUTES') {
-                    sh "jenkins/pipelines/functional/sgw/test.sh '${env.CBL_RESOLVED}' '${env.SGW_RESOLVED}' --es-version '${env.ES_RESOLVED}' --dataset-version '${env.TS_DATASET_VERSION}' --test-filter '${env.TS_TEST_FILTER}'"
+                    sh "jenkins/pipelines/functional/sgw/test.sh '${env.CBL_RESOLVED}' '${env.SGW_RESOLVED}' --es-version '${env.ES_RESOLVED}' --cbs-version '${env.CBS_VERSION ?: ''}' --dataset-version '${env.TS_DATASET_VERSION}' --test-filter '${env.TS_TEST_FILTER}'"
                 }
             }
             post {

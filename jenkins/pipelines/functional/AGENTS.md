@@ -33,7 +33,7 @@ versions are optional, and an empty one means their latest release:
 | Pipeline | Under test (required) | Optional |
 |---|---|---|
 | CBL platforms (`android/`, `c/`, `dotnet/`, `ios/`, `java/`, `javascript/`, `reactnative_android/`, `reactnative_ios/`) | `CBL_VERSION` | `SGW_VERSION`, `ES_VERSION` |
-| `sgw/` | `SGW_VERSION` | `CBL_VERSION` (CBL C; empty: the latest release of the SGW's major version), `ES_VERSION` |
+| `sgw/` | `SGW_VERSION` | `CBL_VERSION` (CBL C; empty: the latest release of the SGW's major version), `ES_VERSION`, `CBS_VERSION` (a prerelease needs its full build, `8.5.0-1624`) |
 | `es/` | `ES_VERSION` | `SGW_VERSION`, and `CBL_VERSION` for its CBL-JS test server (empty: latest GA release) |
 
 Every version takes the same forms: `4` or `4.1` (a train), `4.1.0` (its newest build) or

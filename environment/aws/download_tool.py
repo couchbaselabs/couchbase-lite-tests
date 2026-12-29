@@ -25,11 +25,13 @@ from environment.aws.common.io import (
     unzip_directory,
 )
 from environment.aws.common.output import header
+from environment.aws.common.versions import LATESTBUILDS_BASE, is_pinned_build
 
 
 class ToolName(Enum):
     BackupManager = "cbbackupmgr"
     BucketPool = "bucketpool"
+    Crane = "crane"
 
 
 _WINDOWS: Final[str] = "windows"
@@ -38,6 +40,9 @@ _LINUX: Final[str] = "linux"
 
 # The bucketpool release that empties Couchbase Server buckets between tests.
 BUCKETPOOL_VERSION: Final[str] = "0.1.1"
+
+# The crane release that pulls container images without needing Docker.
+CRANE_VERSION: Final[str] = "0.22.1"
 
 TMP_LOCATION: Final[Path] = SCRIPT_DIR / ".tmp"
 TOOLS_LOCATION: Final[Path] = SCRIPT_DIR.parents[1] / "tests" / ".tools"
@@ -114,10 +119,12 @@ def download_tool(name: ToolName, version: str | None = None) -> None:
 
         os = _get_os()
         ext = _get_ext(os)
-        url = (
-            f"https://packages.couchbase.com/releases/{version}/"
-            f"couchbase-server-dev-tools-{version}-{os}_{_get_arch(os)}.{ext}"
-        )
+        if is_pinned_build(version):
+            base_version, _, build = version.partition("-")
+            directory = f"{LATESTBUILDS_BASE}/couchbase-server/zz-versions/{base_version}/{build}"
+        else:
+            directory = f"https://packages.couchbase.com/releases/{version}"
+        url = f"{directory}/couchbase-server-dev-tools-{version}-{os}_{_get_arch(os)}.{ext}"
     elif name == ToolName.BucketPool:
         version = version or BUCKETPOOL_VERSION
         os = _get_os()
@@ -127,6 +134,14 @@ def download_tool(name: ToolName, version: str | None = None) -> None:
         url = (
             f"https://github.com/couchbaselabs/bucketpool/releases/download/v{version}/"
             f"{name.value}_{version}_{go_os}_{_get_go_arch()}.{ext}"
+        )
+    elif name == ToolName.Crane:
+        version = version or CRANE_VERSION
+        ext = "tar.gz"
+        arch = "x86_64" if _get_go_arch() == "amd64" else "arm64"
+        url = (
+            f"https://github.com/google/go-containerregistry/releases/download/v{version}/"
+            f"go-containerregistry_{_get_os().replace(_MACOS, 'darwin').capitalize()}_{arch}.{ext}"
         )
     else:
         raise RuntimeError(f"Unsupported tool: {name.value}")
