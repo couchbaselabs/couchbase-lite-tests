@@ -137,3 +137,31 @@ async def test_delete_all_databases_lets_outer_cancellation_through(monkeypatch:
 
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+@pytest.mark.asyncio
+async def test_delete_all_databases_drops_a_rosmar_bucket_no_database_uses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that deleted its database leaves the bucket behind, and its documents would collide with the next load.
+    A bucket with an empty name cannot be dropped, so it is skipped."""
+    with fake_sync_gateways(1) as sync_gateways:
+        sg = sync_gateways[0]
+
+        async def delete_database(db_name: str) -> None:
+            pass
+
+        _stub_cluster(monkeypatch, [sg], [[]], delete_database)
+        set_using_rosmar(sg, True)
+        dropped: list[str] = []
+
+        async def list_rosmar_buckets() -> list[str]:
+            return ["", "posts"]
+
+        async def drop_rosmar_bucket(bucket_name: str) -> None:
+            dropped.append(bucket_name)
+
+        monkeypatch.setattr(sg, "list_rosmar_buckets", list_rosmar_buckets)
+        monkeypatch.setattr(sg, "drop_rosmar_bucket", drop_rosmar_bucket)
+
+        await delete_all_databases(SyncGatewayCluster(sync_gateways))
+
+        assert dropped == ["posts"]

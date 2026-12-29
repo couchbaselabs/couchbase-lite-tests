@@ -1028,6 +1028,7 @@ class _SyncGatewayBase:
         params: dict[str, str] | None = None,
         log_response: bool = True,
         log_failure: bool = True,
+        timeout: float | None = None,
     ) -> Any:
         """
         :param log_response: Whether to write the response body to the HTTP log.  Pass False for a
@@ -1036,8 +1037,12 @@ class _SyncGatewayBase:
         :param log_failure: Whether to log a request that gets no response in testserver.log.  Pass
                             False for a poll that expects failures until the node is up; the HTTP
                             log still records them.
+        :param timeout: Seconds the whole request may take, in place of the session's default
+        :raises CblTimeoutError: If the request takes longer than the timeout
         """
-        body, _ = await self._send_request_with_response(method, path, payload, params, log_response, log_failure)
+        body, _ = await self._send_request_with_response(
+            method, path, payload, params, log_response, log_failure, timeout
+        )
         return body
 
     async def _send_request_with_response(
@@ -1048,6 +1053,7 @@ class _SyncGatewayBase:
         params: dict[str, str] | None = None,
         log_response: bool = True,
         log_failure: bool = True,
+        timeout: float | None = None,
     ) -> tuple[Any, ClientResponse]:
         """Like :func:`_send_request`, but also returns the response, for its headers and cookies."""
         with self._tracer.start_as_current_span("send_request", attributes={"http.method": method, "http.path": path}):
@@ -1061,7 +1067,13 @@ class _SyncGatewayBase:
             with writer.record_failure(
                 f"Sync Gateway [{self.__http_url}] <- {method.upper()} {logged_path}", log=log_failure
             ):
-                resp = await self.__session.request(method, path, data=data, headers=headers, params=params)
+                # aiohttp reads a timeout of None as no timeout at all, so leave it out to keep the default.
+                if timeout is None:
+                    resp = await self.__session.request(method, path, data=data, headers=headers, params=params)
+                else:
+                    resp = await self.__session.request(
+                        method, path, data=data, headers=headers, params=params, timeout=ClientTimeout(total=timeout)
+                    )
                 if resp.content_type.startswith("application/json"):
                     ret_val = await resp.json()
                     data = dumps(ret_val, indent=2)
@@ -1076,7 +1088,7 @@ class _SyncGatewayBase:
             if not resp.ok:
                 raise CblSyncGatewayBadResponseError(
                     resp.status,
-                    f"{method} {logged_path} returned {resp.status}: {data}",
+                    f"{self.__http_url}: {method} {logged_path} returned {resp.status}: {data}",
                     body=data,
                 )
 
@@ -2250,6 +2262,18 @@ class SyncGateway(_SyncGatewayBase):
     async def admin_interface_authentication(self) -> bool:
         """Whether this Sync Gateway node requires credentials on its admin port"""
         return (await self._startup_config).api.admin_interface_authentication
+
+    async def list_rosmar_buckets(self) -> list[str]:
+        """
+        Lists the Rosmar buckets this node holds, including any that no database uses any more.
+
+        .. note:: Only valid when this Sync Gateway node is using Rosmar
+            (``self.using_rosmar``).
+        """
+        with self._tracer.start_as_current_span("list_rosmar_buckets"):
+            resp = await self._send_request("get", "/_rosmar/")
+            assert isinstance(resp, dict)
+            return list(resp)
 
     async def drop_rosmar_bucket(self, bucket_name: str) -> None:
         """

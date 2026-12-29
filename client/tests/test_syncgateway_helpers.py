@@ -19,7 +19,7 @@ import pytest_asyncio
 import tenacity
 from aiohttp import encode_basic_auth, web
 from aiohttp.test_utils import TestServer
-from cbltest.api.error import CblSyncGatewayBadResponseError, CblTestError
+from cbltest.api.error import CblSyncGatewayBadResponseError, CblTestError, CblTimeoutError
 from cbltest.api.syncgateway import (
     ChangesResponse,
     DatabaseConfig,
@@ -56,7 +56,7 @@ async def sync_gateway(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Async
     polling loops like wait_for_db_online). `received` accumulates the headers of
     every request the server saw (plus its target under `_URL_KEY` and its body under
     `_BODY_KEY`), so tests can assert on what went out on the wire.  A spec's optional
-    `cookies` are set on its response."""
+    `cookies` are set on its response, and its optional `delay` holds the response back that many seconds."""
     monkeypatch.setattr(_HttpLogWriter, "_HttpLogWriter__record_path", tmp_path / "http_log")
 
     specs: list[dict] = []
@@ -65,6 +65,7 @@ async def sync_gateway(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Async
     async def handle(request: web.Request) -> web.Response:
         received.append(dict(request.headers) | {_URL_KEY: str(request.rel_url), _BODY_KEY: await request.text()})
         spec = specs.pop(0) if len(specs) > 1 else specs[0]
+        await asyncio.sleep(spec.get("delay", 0))
         if "text" in spec:
             return web.Response(
                 status=spec["status"],
@@ -315,6 +316,29 @@ class TestSendRequest:
             await sg._send_request("get", "/db/_changes", params={"request_plus": "true", "filter": "_doc_ids"})
 
         assert "get /db/_changes?request_plus=true&filter=_doc_ids returned 500" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_error_names_the_node(self, sync_gateway: SyncGatewayFixture) -> None:
+        sg, specs, _ = sync_gateway
+        specs[:] = [{"status": 500, "json": {"error": "boom"}}]
+
+        with pytest.raises(CblSyncGatewayBadResponseError, match=rf"^http://\S+:{sg.port}: get /db/ returned 500"):
+            await sg._send_request("get", "/db/")
+
+    @pytest.mark.asyncio
+    async def test_timeout_fails_a_slow_request(self, sync_gateway: SyncGatewayFixture) -> None:
+        sg, specs, _ = sync_gateway
+        specs[:] = [{"status": 200, "json": {}, "delay": 1}]
+
+        with pytest.raises(CblTimeoutError, match="GET .*/db/"):
+            await sg._send_request("get", "/db/", timeout=0.1)
+
+    @pytest.mark.asyncio
+    async def test_timeout_allows_a_request_within_it(self, sync_gateway: SyncGatewayFixture) -> None:
+        sg, specs, _ = sync_gateway
+        specs[:] = [{"status": 200, "json": {"ok": True}, "delay": 0.1}]
+
+        assert await sg._send_request("get", "/db/", timeout=5) == {"ok": True}
 
 
 class TestGetAllDatabasesVerbose:

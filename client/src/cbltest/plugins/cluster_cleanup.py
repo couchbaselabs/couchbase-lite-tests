@@ -129,13 +129,10 @@ async def delete_all_databases(cluster: SyncGatewayCluster) -> None:
     # Databases in different buckets have separate registries, so deleting them at the
     # same time does not contend.
     owners: dict[str, SyncGateway] = {}
-    rosmar_buckets: dict[SyncGateway, set[str]] = {}
     for sg, databases in zip(cluster.sync_gateways, node_databases, strict=True):
         cbl_trace(f"🧹 {sg}: found databases {list(databases)}")
-        for db_name, entry in databases.items():
+        for db_name in databases:
             owners.setdefault(db_name, sg)
-            if await sg.using_rosmar:
-                rosmar_buckets.setdefault(sg, set()).add(entry.bucket)
 
     async def delete_and_wait(db_name: str, sg: SyncGateway) -> None:
         """Delete one database, then wait for the nodes that did not take the write."""
@@ -148,8 +145,13 @@ async def delete_all_databases(cluster: SyncGatewayCluster) -> None:
             for db_name, sg in owners.items():
                 group.create_task(delete_and_wait(db_name, sg))
 
-    # Rosmar bucket data outlives the database that used it, and each node has its own.
-    for sg, bucket_names in rosmar_buckets.items():
+    # Rosmar bucket data outlives the database that used it, and each node has its own.  Ask each node for its
+    # buckets, since a test that deleted its database leaves a bucket that no database names.
+    for sg in cluster.sync_gateways:
+        if not await sg.using_rosmar:
+            continue
+        # Sync Gateway can leave a bucket with an empty name, which DELETE /_rosmar/{bucket} cannot address.
+        bucket_names = [name for name in await sg.list_rosmar_buckets() if name]
         cbl_trace(f"🧹 {sg}: dropping Rosmar buckets {bucket_names}...")
         async with asyncio.TaskGroup() as group:
             for bucket_name in bucket_names:
