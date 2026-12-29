@@ -158,12 +158,24 @@ class EdgeServerManager:
         Poll ``GET /_replicate`` until it lists every replication in the running config.  Edge
         Server creates them a few ms after it starts to listen.  It lists one that cannot
         connect, but never one it rejects, such as one whose target database the config lacks.
+        If the provisioned admin cannot list replications (a test's own users file leaves it
+        out), the wait is skipped: the caller then checks its replications itself.
         """
         expected = len(EdgeServerConfig.load(self.__config_file).replications)
         if expected == 0:
             return
 
         client = self.__admin_client()
+        try:
+            await client.all_replication_status()
+        except CblEdgeServerBadResponseError as e:
+            if e.code not in (401, 403):
+                raise
+            cbl_warning(
+                f"Edge Server {self}: the provisioned admin cannot list replications ({e.code}), "
+                f"so not waiting for the {expected} in {self.__config_file}"
+            )
+            return
 
         async def _poll() -> None:
             listed = await client.all_replication_status()
