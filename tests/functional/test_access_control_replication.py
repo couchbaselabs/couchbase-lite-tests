@@ -13,7 +13,8 @@ from cbltest.api.replicator_types import (
     ReplicatorType,
 )
 from cbltest.responses import ServerVariant
-from shared.replicator_helpers import wait_for_no_access_error
+from packaging.version import Version
+from shared.replicator_helpers import wait_for_no_access_error, wait_for_refused_connection
 
 SCRIPT_DIR = Path(__file__).parent
 CONFIG = str(SCRIPT_DIR / "edge_server_config" / "test_access_control.json")
@@ -188,14 +189,18 @@ class TestAccessControlReplication(CBLTestClass):
         replicator = await _start_replicator(db, admin, user)
 
         self.mark_test_step("Verify the replicator is refused and nothing crossed in either direction")
-        if user == "wo":
-            # Edge Server upgrades a write-only user, then drops the socket because no collection is left to
-            # sync. It should refuse the user like the others, with wait_for_no_access_error.
-            if (await cblpytest.test_servers[0].info).variant == ServerVariant.JS:
+        test_server = cblpytest.test_servers[0]
+        is_js = (await test_server.info).variant == ServerVariant.JS
+        if user == "wo" and Version((await admin.get_version()).version) < Version("1.2"):
+            # Edge Server 1.1 upgrades a write-only user, then drops the socket because no collection is left to sync.
+            if is_js:
                 await replicator.wait_for_error(code=-1)
             else:
                 await replicator.wait_for_error(ReplicatorActivityLevel.OFFLINE, code=11006)
+        elif user == "wo" and is_js:
+            # Write access is enough for the session that CBL JS asks for first, so only its upgrade is refused.
+            await wait_for_refused_connection(replicator, test_server)
         else:
-            await wait_for_no_access_error(replicator, cblpytest.test_servers[0])
+            await wait_for_no_access_error(replicator, test_server, admin)
         assert f"{user}_es_hotels" not in await _local_ids(db, HOTELS), f"`{user}` pulled from `travel`"
         assert f"{user}_cbl_0" not in await _es_ids(admin, HOTELS), f"`{user}` pushed to `travel`"

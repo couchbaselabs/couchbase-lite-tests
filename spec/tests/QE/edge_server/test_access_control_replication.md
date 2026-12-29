@@ -88,8 +88,19 @@ replicators, so a refused push to one collection cannot stop the allowed pull or
 Parametrized over `none` (`{}`), `wo` (write only, so it can read nothing) and `names_rw` (a grant on another
 database).
 
+How Edge Server refuses them depends on its version:
+
+| Edge Server | `none` and `names_rw` | `wo` |
+|---|---|---|
+| 1.1 | 403, "No accessible collections for sync" | The connection opens, then drops, because no collection is left to sync |
+| 1.2 and later | 403 with no reason, which CBL reports as "Forbidden", and CBL C as "forbidden" | The same 403 |
+
+CBL JavaScript differs, because it asks Edge Server for a session before it connects. Edge Server refuses `none` and
+`names_rw` that session (403, "No read or write access to this database"). It gives `wo` one, because write access is
+enough, so `wo` fails at the connection, and a browser cannot see why.
+
 ### Steps
 
 1. Start Edge Server with access control on, seed one doc per collection, and reset `db1`.
 2. Create a local doc, and push and pull `travel` as the user.
-3. Verify the replicator is refused (403 for `none` and `names_rw`) and nothing crossed in either direction.
+3. Verify the replicator is refused as described above, and nothing crossed in either direction.

@@ -19,6 +19,7 @@ from cbltest.api.replicator_types import (
     WaitForDocumentEventEntry,
 )
 from cbltest.api.syncgateway import get_basic_auth_headers
+from cbltest.api.testserver import CouchbaseLiteFeature
 from shared.replicator_helpers import wait_for_no_access_error, wait_for_refused_connection
 
 SCRIPT_DIR = Path(__file__).parent
@@ -116,6 +117,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_session_auth_push_pull(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "sess")
@@ -134,6 +136,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_session_auth_continuous_live_changes(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "live")
@@ -179,6 +182,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_reused_session_rejected(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset local databases `db1` and `db2`")
         admin, db, db2 = await self._setup(cblpytest, "reuse")
@@ -206,6 +210,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_session_for_other_database_rejected(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "xdb")
@@ -265,6 +270,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_second_replicator_needs_its_own_session(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset local databases `db1` and `db2`")
         admin, db, db2 = await self._setup(cblpytest, "two")
@@ -288,6 +294,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_read_only_session_cannot_push(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "ro")
@@ -306,6 +313,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_read_only_session_can_pull(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "rop")
@@ -320,6 +328,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_collection_grants_apply_to_session(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "coll")
@@ -352,6 +361,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_admin_session_has_full_access(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "adm")
@@ -371,6 +381,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_session_limited_to_granted_database(self, cblpytest: CBLPyTest, dataset_path: Path) -> None:
+        await self.skip_if_not_supports(cblpytest.test_servers[0], CouchbaseLiteFeature.EDGE_SERVER_SESSIONS)
         await self.skip_if_es_not(cblpytest.edge_servers[0].get_admin_client(), ">= 1.1")
         self.mark_test_step("Start Edge Server, seed one doc per collection, and reset the local database")
         admin, db, _ = await self._setup(cblpytest, "own")
@@ -403,7 +414,7 @@ class TestEdgeServerSessionReplication(CBLTestClass):
 
         self.mark_test_step("Verify replicating as `none` with basic auth is refused with 403, and nothing was pulled")
         replicator = await _start_replicator(db, admin, ReplicatorBasicAuthenticator("none", PASSWORD))
-        await wait_for_no_access_error(replicator, cblpytest.test_servers[0])
+        await wait_for_no_access_error(replicator, cblpytest.test_servers[0], admin)
         assert "none_es_hotels" not in await _local_ids(db), "A user with no grants pulled a doc"
 
     @pytest.mark.asyncio(loop_scope="session")
